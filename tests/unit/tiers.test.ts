@@ -193,7 +193,9 @@ describe("tier generator", () => {
     const start = process.cpuUsage();
     const tickets = generateDay(big);
     const { user, system } = process.cpuUsage(start);
-    expect((user + system) / 1000).toBeLessThan(1000);
+    // ~600 ms alone, up to ~1 050 ms while the other files run (CPU time inflates under contention):
+    // the bound catches a blow-up of the search, not small variations.
+    expect((user + system) / 1000).toBeLessThan(2000);
     expect(tickets.length).toBe(TIERS.length);
   });
 });
