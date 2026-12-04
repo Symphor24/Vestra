@@ -1,4 +1,6 @@
 import type { Db } from "./db.ts";
+import type { ApiFootball } from "./api-football.ts";
+import { saveFixtureStats } from "./fixture-stats.ts";
 import type { FdMatch, FetchFdMatches } from "./football-data.ts";
 
 // Words that differ between providers without identifying a club ("Arsenal" vs "Arsenal FC").
@@ -163,4 +165,50 @@ async function settle(db: Db, p: Pending, f: FdMatch, out: ResultsOutcome) {
     out.postponedOrCancelled++;
   }
   // Other statuses (IN_PLAY, PAUSED, TIMED…): try again next run.
+}
+
+const AF_FINISHED = new Set(["FT", "AET", "PEN", "AWD", "WO"]);
+const AF_VOID: Record<string, "postponed" | "cancelled"> = { PST: "postponed", CANC: "cancelled", ABD: "cancelled" };
+
+/**
+ * Same job as ingestResults for the API-Football-only competitions, which football-data does not cover:
+ * 20 matches per call. Scores are the 90-minute ones, as bookmakers settle.
+ */
+export async function ingestAfResults(db: Db, af: ApiFootball, now: Date): Promise<ResultsOutcome & { requests: number }> {
+  const out = { finished: 0, postponedOrCancelled: 0, linked: 0, unmatched: [] as string[], errors: [] as string[], requests: 0 };
+  const rows = (
+    await db.query<{ id: string; fixture: string }>(
+      `select m.id::text as id, m.api_football_id::text as fixture
+       from public.matches m join public.competitions c on c.id = m.competition_id
+       where m.status = 'scheduled' and c.external_id like 'af:%' and m.api_football_id is not null
+         and m.kickoff_at between $1::timestamptz - interval '7 days' and $1::timestamptz - interval '2 hours'`,
+      [now.toISOString()],
+    )
+  ).rows;
+  const ours = new Map(rows.map((r) => [Number(r.fixture), r.id]));
+  const ids = [...ours.keys()];
+  for (let i = 0; i < ids.length; i += 20) {
+    let details;
+    try {
+      out.requests++;
+      details = await af.fixtureDetails(ids.slice(i, i + 20));
+    } catch (e) {
+      out.errors.push((e as Error).message);
+      continue;
+    }
+    for (const { fixture: f, ...rest } of details) {
+      const id = ours.get(f.id);
+      if (!id) continue;
+      if (AF_FINISHED.has(f.status) && f.fullTime.home !== null && f.fullTime.away !== null) {
+        await db.query("update public.matches set status = 'finished', home_score = $2, away_score = $3 where id = $1", [id, f.fullTime.home, f.fullTime.away]);
+        await saveFixtureStats(db, { fixture: f, ...rest }); // the same call feeds special markets: no second fetch
+        out.finished++;
+      } else if (AF_VOID[f.status]) {
+        await db.query("update public.matches set status = $2 where id = $1", [id, AF_VOID[f.status]]);
+        out.postponedOrCancelled++;
+      }
+      // Other statuses (live, not started…): try again next run.
+    }
+  }
+  return out;
 }

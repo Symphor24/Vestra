@@ -1,5 +1,6 @@
 import type { LegResult, MatchState } from "./combos/settle.ts";
 import type { MarketKey } from "./combos/markets.ts";
+import type { SpecialMarket } from "./specials/markets.ts";
 import type { Tier } from "./combos/tiers.ts";
 
 export type Outcome = "home" | "draw" | "away";
@@ -54,7 +55,8 @@ export interface Match {
 
 export interface Leg {
   matchId: string;
-  market: MarketKey;
+  /** Special markets only reach the personal slip, never a generated ticket. */
+  market: MarketKey | SpecialMarket;
   /** A 1X2 outcome for "h2h", otherwise the pick of the market (over, yes, 1X…). */
   outcome: string;
   odds: number;
@@ -68,6 +70,7 @@ export interface Ticket {
   id: string;
   tier: Tier;
   legs: (Leg & {
+    market: MarketKey;
     rationale: string;
     result: LegResult | null;
     kickoffAt: string;

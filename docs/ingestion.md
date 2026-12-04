@@ -41,12 +41,21 @@ En cas d'ambiguïté, le match est **signalé, jamais deviné** (`unmatched` dan
 
 ## Marchés (`scripts/ingest-markets.ts`, API-Football)
 
-Les combinés multi-marchés ont besoin de Double chance, Plus/Moins 1,5 / 2,5 / 3,5 buts et Les deux équipes marquent, que The Odds API n'offre pas dans notre forfait. Ils viennent d'API-Football (`API_FOOTBALL_KEY`), pour les matchs de **demain** seulement.
+Les combinés multi-marchés ont besoin de Double chance, Plus/Moins 1,5 / 2,5 / 3,5 buts et Les deux équipes marquent, que The Odds API n'offre pas dans notre forfait. Ils viennent d'API-Football (`API_FOOTBALL_KEY`, forfait **Pro**), pour les matchs de **demain** seulement.
+
+- **Compétitions** : celles qui ont un `competitions.af_league_id`. Les 5 grands championnats gardent leurs matchs créés par The Odds API ; les autres (`external_id` = `af:<id>` : Eredivisie, Liga Portugal, Belgique, Écosse, Suisse, Autriche, Danemark, Norvège, Ligue des champions, Ligue Europa, Ligue Conférence) sont **créés** par ce script, et leurs scores enregistrés par `ingest-results.ts` (`fixtures?ids`, 20 matchs par appel). Coupes nationales et amicaux ne sont jamais listés.
+- **Entonnoir** : étape 1 ici (1 appel `fixtures?date` + 1 appel de cotes par ligue). Les étapes 2 et 3 ont lieu à la génération des combinés (`scripts/lib/enrich.ts`) : classements en cache du jour, puis blessés et confrontations directes pour les 30 meilleurs matchs seulement. Chaque sélection reçoit un score de confiance 0–100 (`src/lib/combos/confidence.ts`) ; sous 75, elle n'entre dans aucun combiné.
 
 - **Fréquence** : le script agit à chaque lancement, sans fenêtre horaire, car GitHub démarre souvent les crons avec plusieurs heures de retard (ou les saute). Seul le budget limite le nombre d'appels.
-- **Budget** : 90 requêtes par jour au plus, comptées dans `sync_runs` (job `ingest-markets`, colonne `credits_used`). Le script s'arrête avant tout appel qui dépasserait le budget.
+- **Budget** : 6 000 requêtes par jour (sur 7 500) partagées par `ingest-markets`, `generate-combos` et `ingest-results`, comptées dans `sync_runs.credits_used`. Chaque script s'arrête avant tout appel qui dépasserait le reste. Usage normal : 200 à 300 par jour, plus environ 250 la première fois (historique de la saison pour les marchés spéciaux, 400 au plus par lancement).
 - **Rattachement** : chaque match de la base est lié à une rencontre API-Football (`matches.api_football_id`) par ligue, coup d'envoi et équipes. En cas d'ambiguïté, le match est signalé, jamais deviné.
 - **Bookmaker de référence** : choisi une fois par match (`matches.markets_bookmaker`) et conservé ensuite, pour que les mouvements restent comparables. Bet365 s'il propose tous les marchés, sinon le bookmaker qui en couvre le plus (ordre alphabétique en cas d'égalité). Dans `odds_snapshots`, ces bookmakers sont préfixés `af:` (par exemple `af:bet365`) pour ne jamais se mélanger à ceux de The Odds API.
+
+## Marchés spéciaux (`scripts/lib/specials.ts`, `scripts/lib/fixture-stats.ts`)
+
+Corners, cartons, hors-jeux, tirs cadrés et buteurs. `ingest-results.ts` stocke les statistiques de chaque match terminé des compétitions autorisées (`fixture_team_stats`, `fixture_player_stats` ; un chiffre absent reste `null`). `generate-combos.ts` publie ensuite, une fois par jour dès 13 h UTC, les sélections de demain notées à 75/100 ou plus (`special_selections`, score dans `src/lib/specials/confidence.ts`) ; `ingest-results.ts` les règle.
+
+Couverture constatée le 2026-12-04 : corners partout (5 à 6 bookmakers), cartons presque partout, tirs cadrés et buteurs par Bet365 seulement et surtout sur les grands championnats, hors-jeux sur peu de matchs. Un marché sans cote ou sans historique suffisant ne produit rien.
 
 ## Analyse (`scripts/analyze-matches.ts`)
 

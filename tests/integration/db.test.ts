@@ -46,9 +46,10 @@ beforeAll(async () => {
 });
 
 describe("schema constraints", () => {
-  it("seeds the five launch competitions idempotently", async () => {
+  it("seeds the competitions idempotently (5 launch leagues + 11 API-Football ones)", async () => {
     await db.exec(SEED);
-    expect((await db.query("select * from public.competitions")).rows).toHaveLength(5);
+    expect((await db.query("select * from public.competitions")).rows).toHaveLength(16);
+    expect((await db.query("select 1 from public.competitions where af_league_id is null")).rows).toHaveLength(0);
   });
 
   it("rejects a match against itself and odds of 1 or less", async () => {
@@ -137,7 +138,7 @@ describe("schema constraints", () => {
 
 describe("access policies", () => {
   it("lets visitors read public data but not write it", async () => {
-    expect(await as("anon", "select id from public.competitions")).toHaveLength(5);
+    expect(await as("anon", "select id from public.competitions")).toHaveLength(16);
     expect((await as("anon", "select id from public.matches")).length).toBeGreaterThan(0);
     await expect(
       as("anon", `insert into public.teams (name, short_name) values ('x', 'x')`),
@@ -147,7 +148,7 @@ describe("access policies", () => {
 
   it("hides disabled competitions", async () => {
     await db.exec("update public.competitions set is_enabled = false where external_id = 'soccer_epl'");
-    expect(await as("anon", "select id from public.competitions")).toHaveLength(4);
+    expect(await as("anon", "select id from public.competitions")).toHaveLength(15);
     await db.exec("update public.competitions set is_enabled = true where external_id = 'soccer_epl'");
   });
 

@@ -7,11 +7,11 @@ import type { Leg, Match } from "@/lib/types";
 
 export function AddToSlip({ leg, compact = false, className = "" }: { leg: Leg; compact?: boolean; className?: string }) {
   const [legs, setLegs] = useSlip();
-  const inSlip = legs.some((l) => l.matchId === leg.matchId && l.outcome === leg.outcome);
+  // Market and label too: "over" exists for goals, corners and cards, "yes" for every scorer.
+  const same = (l: Leg) => l.matchId === leg.matchId && l.market === leg.market && l.outcome === leg.outcome && l.label === leg.label;
+  const inSlip = legs.some(same);
   const toggle = () => {
-    setLegs((ls) =>
-      inSlip ? ls.filter((l) => !(l.matchId === leg.matchId && l.outcome === leg.outcome)) : [...ls, leg],
-    );
+    setLegs((ls) => (inSlip ? ls.filter((l) => !same(l)) : [...ls, leg]));
     toast(inSlip ? "Sélection retirée du ticket" : "Sélection ajoutée au ticket");
   };
   const label = inSlip ? `Retirer ${leg.label} du ticket` : `Ajouter ${leg.label} au ticket`;

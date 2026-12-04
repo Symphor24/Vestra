@@ -40,13 +40,18 @@ export function SlipBuilder({ matches, now }: { matches: Match[]; now: string })
           const correlated = r.correlated.has(i);
           const moved = r.moved.get(i);
           return (
-            <li key={`${l.matchId}-${l.outcome}`} className={`${card} animate-rise flex items-center gap-3 p-4 ${conflict ? "border-danger/60" : ""}`}>
+            <li key={`${l.matchId}-${l.market}-${l.outcome}-${l.label}`} className={`${card} animate-rise flex items-center gap-3 p-4 ${conflict ? "border-danger/60" : ""}`}>
               <div className="min-w-0 flex-1">
                 <Link href={`/match/${l.matchId}`} className="block truncate text-sm text-muted hover:text-text">{l.matchLabel}</Link>
                 <p className="truncate font-semibold">{l.label}</p>
-                {conflict && <p className="mt-1 flex items-center gap-1 text-xs text-danger"><TriangleAlert className="size-3.5" aria-hidden="true" /> Incompatible : deux issues du même match</p>}
+                {conflict && <p className="mt-1 flex items-center gap-1 text-xs text-danger"><TriangleAlert className="size-3.5" aria-hidden="true" /> Deux sélections du même match : non combinables</p>}
                 {correlated && <p className="mt-1 flex items-center gap-1 text-xs text-warn"><TriangleAlert className="size-3.5" aria-hidden="true" /> Même équipe qu&apos;une autre sélection : résultats liés</p>}
-                {r.stale.has(i) && <p className="mt-1 flex items-center gap-1 text-xs text-warn"><TriangleAlert className="size-3.5" aria-hidden="true" /> Cote ancienne ou match plus disponible</p>}
+                {r.stale.has(i) && (
+                  <p className="mt-1 flex items-center gap-1 text-xs text-warn">
+                    <TriangleAlert className="size-3.5" aria-hidden="true" />
+                    {l.market === "h2h" ? "Cote ancienne ou match plus disponible" : "Cote non suivie par Vestra : à vérifier chez le bookmaker"}
+                  </p>
+                )}
                 {moved !== undefined && (
                   <p className="mt-1 text-xs text-info tabular-nums">Cote actuelle {fmtOdds(moved)} (ajoutée à {fmtOdds(l.odds)})</p>
                 )}
@@ -72,7 +77,7 @@ export function SlipBuilder({ matches, now }: { matches: Match[]; now: string })
 
       <aside className="rounded-card bg-hero p-5 text-hero-text lg:sticky lg:top-8" aria-label="Résumé du ticket">
         <p className="text-sm text-hero-muted">
-          {r.count} sélection{r.count > 1 ? "s" : ""}, marché 1N2
+          {r.count} sélection{r.count > 1 ? "s" : ""}, {legs.every((l) => l.market === "h2h") ? "marché 1N2" : "plusieurs marchés"}
         </p>
         <p className="mt-3 text-[11px] text-hero-muted">Cote totale théorique</p>
         <p key={r.total ?? 0} className="animate-pop origin-left text-[44px] leading-none font-semibold tracking-[-0.04em] tabular-nums" aria-live="polite">

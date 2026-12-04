@@ -12,9 +12,10 @@ export const IngestEnv = DbEnv.extend({
 
 export const ResultsEnv = DbEnv.extend({
   FOOTBALL_DATA_API_KEY: z.string().min(10),
+  API_FOOTBALL_KEY: z.string().min(10),
 });
 
-export const CombosEnv = DbEnv.extend({ FOOTBALL_DATA_API_KEY: z.string().min(10).optional() });
+export const CombosEnv = DbEnv.extend({ FOOTBALL_DATA_API_KEY: z.string().min(10).optional(), API_FOOTBALL_KEY: z.string().min(10) });
 
 export const MarketsEnv = DbEnv.extend({ API_FOOTBALL_KEY: z.string().min(10) });
 

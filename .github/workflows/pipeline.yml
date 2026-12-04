@@ -17,6 +17,8 @@ permissions:
 env:
   DATABASE_URL: ${{ secrets.DATABASE_URL }}
   FOOTBALL_DATA_API_KEY: ${{ secrets.FOOTBALL_DATA_API_KEY }}
+  # Pro plan: markets, results of the API-Football-only leagues, confidence score (one shared daily budget).
+  API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
   # Shared src/lib modules are ESM in a typeless package: silence Node's reparse notice.
   NODE_OPTIONS: --disable-warning=MODULE_TYPELESS_PACKAGE_JSON
 
@@ -44,12 +46,10 @@ jobs:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           ODDS_API_MONTHLY_CREDIT_CAP: ${{ vars.ODDS_API_MONTHLY_CREDIT_CAP || '470' }}
 
-      # Runs every time (GitHub starts crons hours late); the script enforces the 90/day budget.
+      # Runs every time (GitHub starts crons hours late); the scripts share a 6 000/day API-Football budget.
       - name: Ingest markets
         if: ${{ !cancelled() }}
         run: node scripts/ingest-markets.ts
-        env:
-          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
 
       # Run even if one league failed to ingest: the others still deserve fresh analyses.
       - name: Analyse matches

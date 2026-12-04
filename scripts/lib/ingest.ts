@@ -108,7 +108,7 @@ export async function ingestOdds({ db, fetchOdds, cap, now = () => new Date() }:
 
   try {
     const comps = (await db.query<{ id: number; external_id: string }>(
-      "select id, external_id from public.competitions where is_enabled order by id",
+      "select id, external_id from public.competitions where is_enabled and external_id not like 'af:%' order by id",
     )).rows;
     const [{ used }] = (await db.query<{ used: number }>(
       `select coalesce(sum(credits_used), 0)::int as used from public.sync_runs

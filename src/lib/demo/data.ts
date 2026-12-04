@@ -1,4 +1,5 @@
 // DEMO DATA — fictitious prices for the prototype. Never shown without the demo banner.
+import type { SpecialSelection } from "@/lib/specials/markets";
 import type { Competition, Match, OddsPoint, Outcome, Team } from "@/lib/types";
 
 const comp = (id: string, name: string, country: string): Competition => ({ id, name, country });
@@ -81,3 +82,27 @@ export function buildDemoMatches(now: number): Match[] {
 }
 
 export const DEMO_COMPETITIONS = Object.values(C);
+
+/** A few fictitious special selections on the demo matches, one per market, for the prototype. */
+export function buildDemoSpecials(matches: Match[]): SpecialSelection[] {
+  const rows: [string, Omit<SpecialSelection, "id" | "matchId" | "matchDay" | "kickoffAt" | "generatedAt" | "matchState" | "competition" | "home" | "away">][] = [
+    ["mci-tot", { market: "corners", line: 8.5, pick: "over", player: null, odds: 1.57, confidence: 84, result: null,
+      rationale: "11,2 attendus, ligne passée dans 85 % de leurs 20 derniers matchs." }],
+    ["bvb-rbl", { market: "cards", line: 3.5, pick: "over", player: null, odds: 1.62, confidence: 79, result: null,
+      rationale: "4,6 attendus, ligne passée dans 75 % de leurs 20 derniers matchs, 25,4 fautes par match." }],
+    ["rma-sev", { market: "shots_on_target", line: 8.5, pick: "over", player: null, odds: 1.66, confidence: 77, result: null,
+      rationale: "10,1 attendus, ligne passée dans 80 % de leurs 20 derniers matchs." }],
+    ["liv-avl", { market: "scorer", line: null, pick: "yes", player: "Mohamed Salah", odds: 1.72, confidence: 76, result: null,
+      rationale: "9 buts en 10 matchs, 1,9 tirs cadrés par 90 min, l'adversaire encaisse 1,8 buts par match." }],
+    ["nap-mil", { market: "corners", line: 9.5, pick: "under", player: null, odds: 1.8, confidence: 78, result: "won",
+      rationale: "7,9 attendus, ligne passée dans 80 % de leurs 20 derniers matchs." }],
+  ];
+  return rows.flatMap(([id, s], i) => {
+    const m = matches.find((x) => x.id === id);
+    if (!m) return [];
+    return [{
+      ...s, id: `demo-special-${i}`, matchId: m.id, matchDay: m.kickoffAt.slice(0, 10), kickoffAt: m.kickoffAt, generatedAt: m.lastSyncedAt,
+      matchState: m.status === "finished" ? "finished" : "scheduled", competition: m.competition.name, home: m.home.name, away: m.away.name,
+    }];
+  });
+}

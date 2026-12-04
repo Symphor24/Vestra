@@ -1,7 +1,11 @@
 import { generateDay, type TierTicket } from "../../src/lib/combos/tiers.ts";
 import { METHODOLOGY_VERSION } from "../../src/lib/combos/generate.ts";
+import { MIN_CONFIDENCE } from "../../src/lib/combos/confidence.ts";
 import { toResults, type Result } from "../../src/lib/stats.ts";
+import type { ApiFootball } from "./api-football.ts";
 import type { Db } from "./db.ts";
+import { enrichSelections } from "./enrich.ts";
+import { afRequestsLeft } from "./markets-ingest.ts";
 import type { FetchFdSeason } from "./football-data.ts";
 import { loadSelections } from "./selections.ts";
 
@@ -11,22 +15,36 @@ export interface CombosResult {
   skipped: "before-13h" | "already-generated" | null;
   /** Leagues whose season could not be fetched: their legs use market probabilities only. */
   statsErrors?: string[];
+  /** API-Football calls spent on the confidence score, matches looked at closely, and what failed. */
+  requests?: number;
+  shortlisted?: number;
+  enrichErrors?: string[];
 }
 
 const GENERATION_HOUR_UTC = 13;
 
-/** Tomorrow's tickets, built once from the day's markets (and season stats if given) and never touched again. */
-export async function generateCombos(db: Db, now: Date, fetchSeason?: FetchFdSeason): Promise<CombosResult> {
+/**
+ * Tomorrow's tickets, built once from the day's markets (and season stats if given) and never touched again.
+ * With `af`, every leg is scored first and only legs at MIN_CONFIDENCE or above are used.
+ */
+export async function generateCombos(db: Db, now: Date, fetchSeason?: FetchFdSeason, af?: ApiFootball): Promise<CombosResult> {
   const day = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
   if (now.getUTCHours() < GENERATION_HOUR_UTC) return { day, created: 0, skipped: "before-13h" };
   const existing = await db.query("select 1 from public.tickets where match_day = $1::date limit 1", [day]);
   if (existing.rows.length) return { day, created: 0, skipped: "already-generated" };
 
   const { seasons, statsErrors } = fetchSeason ? await loadSeasons(db, fetchSeason) : { seasons: undefined, statsErrors: undefined };
-  const tickets = generateDay(await loadSelections(db, day, seasons));
-  if (!tickets.length) return { day, created: 0, skipped: null, statsErrors };
+  let selections = await loadSelections(db, day, seasons);
+  let enrich: Pick<CombosResult, "requests" | "shortlisted" | "enrichErrors"> = {};
+  if (af) {
+    const r = await enrichSelections(db, af, selections, now, await afRequestsLeft(db, now));
+    selections = r.selections.filter((s) => (s.confidence ?? 0) >= MIN_CONFIDENCE);
+    enrich = { requests: r.requests, shortlisted: r.shortlisted, enrichErrors: r.errors };
+  }
+  const tickets = generateDay(selections);
+  if (!tickets.length) return { day, created: 0, skipped: null, statsErrors, ...enrich };
   const created = await insertDay(db, tickets, day, now);
-  return { day, created, skipped: created ? null : "already-generated", statsErrors };
+  return { day, created, skipped: created ? null : "already-generated", statsErrors, ...enrich };
 }
 
 /** One call per enabled league. A failing league is reported, not fatal: the market alone still prices it. */
@@ -55,7 +73,7 @@ async function insertDay(db: Db, tickets: TierTicket[], day: string, now: Date):
     title: `Combiné ~${t.tier}`, category: String(t.tier), total_odds: t.totalOdds, probability: t.probability, featured: t.featured,
     legs: t.legs.map((l, i) => ({
       position: i + 1, match_id: l.matchId, market: l.market, pick: l.pick, odds: l.odds, observed_at: l.observedAt,
-      rationale: `Cote ${l.odds.toFixed(2)}, ${rationaleProbability(l)}${l.dropped ? ", cote en baisse" : ""}`,
+      rationale: `Cote ${l.odds.toFixed(2)}, ${rationaleProbability(l)}${l.dropped ? ", cote en baisse" : ""}${rationaleConfidence(l)}`,
     })),
   }));
   // `$1::text::jsonb`, not `$1::jsonb`: the postgres driver JSON-encodes jsonb params a second time.
@@ -77,6 +95,11 @@ async function insertDay(db: Db, tickets: TierTicket[], day: string, now: Date):
     [JSON.stringify(payload), day, now.toISOString(), METHODOLOGY_VERSION],
   );
   return (rows[0] as { n: number }).n;
+}
+
+function rationaleConfidence(l: TierTicket["legs"][number]): string {
+  if (l.confidence === undefined) return "";
+  return `. Confiance ${l.confidence}/100${l.confidenceReasons?.length ? ` (${l.confidenceReasons.join(", ")})` : ""}`;
 }
 
 const pct = (p: number) => `${(p * 100).toFixed(1)} %`;

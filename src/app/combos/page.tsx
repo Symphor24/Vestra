@@ -5,6 +5,7 @@ import { Layers, SlidersHorizontal } from "lucide-react";
 import { ticketDay } from "@/lib/combos/display";
 import { getTicketBoard } from "@/lib/data";
 import { AutoRefresh } from "@/components/live/auto-refresh";
+import { SectionTabs } from "@/components/combos/section-tabs";
 import { TicketsBrowser } from "@/components/combos/tickets-browser";
 import { btn, EmptyState } from "@/components/ui/bits";
 import { ListSkeleton } from "@/components/ui/skeletons";
@@ -14,6 +15,7 @@ export const metadata: Metadata = { title: "Combinés" };
 export default function CombosPage() {
   return (
     <>
+      <SectionTabs current="/combos" />
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-[28px] font-semibold tracking-[-0.03em]">Combinés</h1>

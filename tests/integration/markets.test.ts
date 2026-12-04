@@ -40,7 +40,7 @@ describe("ingestMarkets", () => {
 
   it("skips and reports an ambiguous fixture", async () => {
     const dup = { ...afFixtures()[0], id: 999, home: "Home X", away: "Away X" };
-    const { af } = fakeAf({ fixtures: [...afFixtures(), dup] });
+    const { af } = fakeAf({ fixtureList: [...afFixtures(), dup] });
     const r = await ingestMarkets(db, af, MORNING);
     expect(r.linked).toBe(4);
     expect(r.unmatched).toEqual(["Home 1 – Away 1"]);
@@ -50,14 +50,14 @@ describe("ingestMarkets", () => {
   it("stops at the daily budget and records requests used", async () => {
     const { af } = fakeAf();
     const r = await withSyncRun(db, "ingest-markets", async () => {
-      const result = await ingestMarkets(db, af, MORNING, 3);
+      const result = await ingestMarkets(db, af, MORNING, 2);
       return { items: result.snapshots, result, credits: result.requests };
     });
-    expect(r.requests).toBe(3);
+    expect(r.requests).toBe(2); // fixtures + one odds call for the league
     const runs = (await db.query<{ credits_used: number }>("select credits_used from sync_runs where job = 'ingest-markets'")).rows;
-    expect(runs).toEqual([{ credits_used: 3 }]);
+    expect(runs).toEqual([{ credits_used: 2 }]);
     // The next run of the day only has what is left.
-    expect((await ingestMarkets(db, af, AFTERNOON, 3)).requests).toBe(0);
+    expect((await ingestMarkets(db, af, AFTERNOON, 2)).requests).toBe(0);
   });
 
   it("records requests used even when the run has errors", async () => {
@@ -69,9 +69,9 @@ describe("ingestMarkets", () => {
       }),
     ).rejects.toThrow("boom");
     const [run] = (await db.query<{ status: string; credits_used: number }>("select status, credits_used from sync_runs where job = 'ingest-markets'")).rows;
-    expect(run).toEqual({ status: "error", credits_used: 6 });
-    expect(calls.odds).toBe(5);
-    expect((await ingestMarkets(db, fakeAf().af, AFTERNOON, 6)).requests).toBe(0);
+    expect(run).toEqual({ status: "error", credits_used: 2 });
+    expect(calls.odds).toBe(1);
+    expect((await ingestMarkets(db, fakeAf().af, AFTERNOON, 2)).requests).toBe(0);
   });
 
   it("stops the odds loop on an API-level error", async () => {
@@ -101,7 +101,7 @@ describe("ingestMarkets", () => {
     const { af, calls } = fakeAf();
     const r = await ingestMarkets(db, af, new Date("2026-10-25T18:20:00Z"));
     expect(r.linked).toBe(5);
-    expect(calls.odds).toBe(5);
+    expect(calls.odds).toBe(1);
   });
 });
 
@@ -124,7 +124,7 @@ describe("apiFootball", () => {
   const reply = (body: unknown) => (async () => new Response(JSON.stringify(body))) as unknown as typeof fetch;
 
   it("turns a rateLimit error in a 200 response into HTTP 429", async () => {
-    const af = apiFootball("k".repeat(12), reply({ errors: { rateLimit: "Too many requests" }, response: [] }), 0);
+    const af = apiFootball("k".repeat(12), reply({ errors: { rateLimit: "Too many requests" }, response: [] }), 0, 0);
     await expect(af.fixtures("2026-10-26")).rejects.toMatchObject({ status: 429 });
   });
 
@@ -135,12 +135,19 @@ describe("apiFootball", () => {
     expect(n).toBe(1);
   });
 
-  it("parses fixtures and returns null when a fixture has no odds", async () => {
-    const fx = { fixture: { id: 7, date: "2026-10-26T19:45:00+00:00", status: { short: "NS" } }, league: { id: 39 }, teams: { home: { name: "A" }, away: { name: "B" } } };
+  it("parses fixtures and league odds", async () => {
+    const fx = {
+      fixture: { id: 7, date: "2026-10-26T19:45:00+00:00", status: { short: "FT" } },
+      league: { id: 39, season: 2026 },
+      teams: { home: { id: 1, name: "A", logo: "a.png" }, away: { id: 2, name: "B" } },
+      score: { fulltime: { home: 2, away: 1 } },
+    };
     expect(await apiFootball("k".repeat(12), reply({ errors: [], response: [fx] }), 0).fixtures("2026-10-26")).toEqual([
-      { id: 7, date: "2026-10-26T19:45:00+00:00", leagueId: 39, home: "A", away: "B", status: "NS" },
+      { id: 7, date: "2026-10-26T19:45:00+00:00", leagueId: 39, season: 2026, home: "A", away: "B", homeId: 1, awayId: 2,
+        homeLogo: "a.png", awayLogo: null, status: "FT", fullTime: { home: 2, away: 1 } },
     ]);
-    expect(await apiFootball("k".repeat(12), reply({ errors: [], response: [] }), 0).odds(7)).toBeNull();
+    const empty = await apiFootball("k".repeat(12), reply({ errors: [], response: [], paging: { current: 1, total: 3 } }), 0).leagueOdds(39, 2026, "2026-10-26", 1);
+    expect(empty).toEqual({ items: [], totalPages: 3 });
   });
 
   it("accepts numeric values in bets we do not use", async () => {
@@ -149,7 +156,23 @@ describe("apiFootball", () => {
       { id: 38, values: [{ value: 1, odd: 3.4 }] },
       { id: 8, values: [{ value: "Yes", odd: "1.57" }, { value: "No", odd: "2.25" }] },
     ] }] };
-    const got = await apiFootball("k".repeat(12), reply({ errors: [], response: [odds] }), 0).odds(7);
-    expect(got?.bookmakers[0].bets[0].values[0]).toEqual({ value: "1", odd: "3.4" });
+    const got = await apiFootball("k".repeat(12), reply({ errors: [], response: [odds] }), 0).leagueOdds(39, 2026, "2026-10-28", 1);
+    expect(got.items[0].bookmakers[0].bets[0].values[0]).toEqual({ value: "1", odd: "3.4" });
+  });
+
+  it("retries a rate-limited call once after a pause", async () => {
+    let n = 0;
+    const f = (async () => new Response(JSON.stringify(n++ ? { errors: [], response: [] } : { errors: { rateLimit: "Too many" }, response: [] }))) as unknown as typeof fetch;
+    expect(await apiFootball("k".repeat(12), f, 0, 0).injuries(7)).toEqual([]);
+    expect(n).toBe(2);
+  });
+
+  it("flattens grouped standings", async () => {
+    const rec = { played: 10, win: 6, draw: 2, lose: 2, goals: { for: 20, against: 9 } };
+    const row = (id: number, rank: number) => ({ rank, points: 30 - rank, form: "WWDLW", team: { id, name: `T${id}` }, all: rec, home: rec, away: rec });
+    const body = { errors: [], response: [{ league: { standings: [[row(1, 1), row(2, 2)], [row(3, 1)]] } }] };
+    const got = await apiFootball("k".repeat(12), reply(body), 0).standings(2, 2026);
+    expect(got.map((s) => [s.teamId, s.rank, s.tableSize])).toEqual([[1, 1, 2], [2, 2, 2], [3, 1, 1]]);
+    expect(got[0].home).toEqual({ played: 10, win: 6, draw: 2, lose: 2, goalsFor: 20, goalsAgainst: 9 });
   });
 });

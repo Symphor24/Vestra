@@ -1,4 +1,4 @@
-// Usage: node scripts/ingest-markets.ts — tomorrow's multi-market odds from API-Football (free plan).
+// Usage: node scripts/ingest-markets.ts — tomorrow's fixtures and multi-market odds from API-Football (Pro plan).
 import { apiFootball } from "./lib/api-football.ts";
 import { MarketsEnv } from "./lib/env.ts";
 import { main } from "./lib/main.ts";

@@ -4,9 +4,10 @@ import { eligibleCandidates, METHODOLOGY_VERSION } from "@/lib/combos/generate";
 import { marketProbabilities, pickLabel } from "@/lib/combos/markets";
 import { generateDay, type Selection } from "@/lib/combos/tiers";
 import { getLiveBoard } from "@/lib/live";
-import { buildDemoMatches, DEMO_COMPETITIONS } from "@/lib/demo/data";
+import { buildDemoMatches, buildDemoSpecials, DEMO_COMPETITIONS } from "@/lib/demo/data";
 import { selectionSignal } from "@/lib/odds/calc";
-import { parseMatches, parseTickets } from "@/lib/supabase/parse";
+import { parseMatches, parseSpecials, parseTickets } from "@/lib/supabase/parse";
+import type { SpecialSelection } from "@/lib/specials/markets";
 import { matchLabel } from "@/lib/formatting";
 import { OUTCOMES, type Competition, type DataSource, type Match, type Ticket } from "@/lib/types";
 
@@ -77,7 +78,7 @@ async function rest(path: string, body?: object): Promise<unknown> {
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(10_000),
   });
-  if (!res.ok) throw new Error(`Supabase ${res.status} sur ${path}`);
+  if (!res.ok) throw Object.assign(new Error(`Supabase ${res.status} sur ${path}`), { status: res.status });
   return res.json();
 }
 
@@ -137,4 +138,18 @@ export async function getTicketBoard(): Promise<{ source: DataSource; now: strin
   const [s, board] = await Promise.all([snapshot(), getLiveBoard()]);
   const liveById = new Map((board?.leagues ?? []).flatMap((l) => l.matches).map((m) => [m.id, m]));
   return { source: s.source, now: s.now, tickets: s.tickets.map((t) => ({ ...t, ...displayStatus(t, liveById) })) };
+}
+
+/** Special-market selections of the last 30 days. Cached apart from the snapshot: a failure here never blanks the other pages. */
+export async function getSpecials(): Promise<{ source: DataSource; now: string; specials: SpecialSelection[] }> {
+  "use cache";
+  cacheLife("minutes");
+  const now = new Date().toISOString();
+  if (DATA_SOURCE === "demo") return { source: "demo", now, specials: buildDemoSpecials(buildDemoMatches(Date.parse(now))) };
+  // 404 = the app was deployed before the migration that adds ui_specials: no selections yet, not an error page.
+  const json = await rest("rpc/ui_specials", { p_now: now }).catch((e: Error & { status?: number }) => {
+    if (e.status === 404) return [];
+    throw e;
+  });
+  return { source: "live", now, specials: parseSpecials(json) };
 }

@@ -15,7 +15,7 @@ const ITEMS = [
 ];
 
 const isActive = (path: string, href: string) =>
-  href === "/" ? path === "/" : path.startsWith(href) || (href === "/matches" && path.startsWith("/match/"));
+  href === "/" ? path === "/" : path.startsWith(href) || (href === "/matches" && path.startsWith("/match/")) || (href === "/combos" && path.startsWith("/specials"));
 
 export function AppNav({ demo }: { demo: boolean }) {
   return <NavView demo={demo} path={usePathname()} />;

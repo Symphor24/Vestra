@@ -18,10 +18,11 @@ export const SAFE_MAX_ODDS = 2.2;
 
 /**
  * Ranking weight of a leg: its probability, scaled down by SAFE_MAX_ODDS / odds above that price, so a
- * 9.50 outsider counts for less than its market probability (long shots also carry most of the margin).
+ * 9.50 outsider counts for less than its market probability (long shots also carry most of the margin),
+ * and by its confidence score when it has one.
  */
 export function legScore(s: Selection): number {
-  return s.probability * Math.min(1, SAFE_MAX_ODDS / s.odds);
+  return s.probability * Math.min(1, SAFE_MAX_ODDS / s.odds) * (s.confidence === undefined ? 1 : s.confidence / 100);
 }
 
 export interface Selection {
@@ -35,6 +36,9 @@ export interface Selection {
   probability: number;
   marketProbability?: number;
   modelProbability?: number;
+  /** Robustness score 0–100 (see confidence.ts) and what drove it; absent when the match was not scored. */
+  confidence?: number;
+  confidenceReasons?: string[];
   observedAt: string;
   dropped: boolean;
   label: string;

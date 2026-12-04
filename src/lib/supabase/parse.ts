@@ -2,6 +2,7 @@ import { z } from "zod";
 import { MARKET_PICKS, pickLabel, type MarketKey } from "../combos/markets.ts";
 import type { MatchState } from "../combos/settle.ts";
 import { TIERS } from "../combos/tiers.ts";
+import { SPECIAL_MARKETS, type SpecialMarket, type SpecialSelection } from "../specials/markets.ts";
 import type { Match, Ticket } from "../types.ts";
 
 // Validates what ui_matches / ui_tickets return before it reaches the UI.
@@ -97,4 +98,28 @@ export function parseTickets(json: unknown): Ticket[] {
       matchLabel: `${home.name} – ${away.name}`,
     })),
   }));
+}
+
+const SpecialRow = z.object({
+  id: z.string(),
+  matchId: z.string(),
+  matchDay: z.string(),
+  market: z.enum(SPECIAL_MARKETS.map(([m]) => m) as [SpecialMarket, ...SpecialMarket[]]),
+  line: z.number().nullable(),
+  pick: z.enum(["over", "under", "yes"]),
+  player: z.string().nullable(),
+  odds,
+  confidence: z.number().int().min(0).max(100),
+  rationale: z.string(),
+  result,
+  generatedAt: ts,
+  kickoffAt: ts,
+  matchStatus: matchState,
+  competition: z.string(),
+  home: z.string(),
+  away: z.string(),
+});
+
+export function parseSpecials(json: unknown): SpecialSelection[] {
+  return z.array(SpecialRow).parse(json).map(({ matchStatus, ...s }) => ({ ...s, matchState: matchStatus }));
 }
