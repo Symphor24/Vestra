@@ -4,6 +4,14 @@ import { DbEnv, loadEnv } from "./env.ts";
 
 type Job = "analyze" | "generate-combos" | "ingest-results" | "ingest-markets";
 
+/** `--day=YYYY-MM-DD` on the command line, to run a job for another day than tomorrow (e.g. today). */
+export function dayArg(argv = process.argv): string | undefined {
+  const raw = argv.find((a) => a.startsWith("--day="))?.slice("--day=".length);
+  if (raw === undefined) return undefined;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || Number.isNaN(Date.parse(raw))) throw new Error(`--day invalide : ${raw} (attendu AAAA-MM-JJ)`);
+  return raw;
+}
+
 /** Logs a job in sync_runs (running → ok | error) around `fn`. */
 export async function withSyncRun<T>(db: Db, job: Job, fn: () => Promise<{ items: number; result: T; credits?: number; error?: string }>): Promise<T> {
   const [{ id }] = (await db.query<{ id: number }>("insert into public.sync_runs (job) values ($1) returning id", [job])).rows;

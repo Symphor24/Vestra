@@ -67,6 +67,19 @@ describe("API-Football-only competitions", () => {
     expect(legs.some((l) => l.market_key === "btts")).toBe(false);
   });
 
+  it("builds today's tickets without matches starting within 30 minutes (or started)", async () => {
+    await ingestMarkets(db, fake().af, NOW);
+    // 12:05 on match day: 501 kicks off at 12:30, too soon to be checked; 502 and 503 remain.
+    const r = await generateCombos(db, new Date(`${DAY}T12:05:00Z`), undefined, fake().af, DAY);
+    expect(r).toMatchObject({ day: DAY, skipped: null });
+    const used = (await db.query<{ external_id: string }>(
+      "select distinct m.external_id from ticket_selections s join matches m on m.id = s.match_id",
+    )).rows.map((x) => x.external_id);
+    expect(used.length).toBeGreaterThan(0);
+    expect(used).not.toContain("af:501");
+    expect(used).toEqual(expect.arrayContaining(["af:502", "af:503"]));
+  });
+
   it("keeps out a favourite with too many absentees", async () => {
     await ingestMarkets(db, fake().af, NOW);
     const out = Array.from({ length: 5 }, (_, i) => ({ teamId: 1001, playerId: i, player: `P${i}`, type: "Missing Fixture" }));

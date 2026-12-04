@@ -50,3 +50,12 @@ describe("pickReferenceBookmaker", () => {
     expect(pickReferenceBookmaker([])).toBeNull();
   });
 });
+
+describe("dayArg", async () => {
+  const { dayArg } = await import("../../scripts/lib/main");
+  it("reads --day and rejects a malformed one", () => {
+    expect(dayArg(["node", "x.ts", "--day=2026-12-04"])).toBe("2026-12-04");
+    expect(dayArg(["node", "x.ts"])).toBeUndefined();
+    expect(() => dayArg(["node", "x.ts", "--day=04/12"])).toThrow(/--day invalide/);
+  });
+});

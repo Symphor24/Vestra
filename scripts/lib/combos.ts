@@ -1,5 +1,5 @@
 import { generateDay, type TierTicket } from "../../src/lib/combos/tiers.ts";
-import { METHODOLOGY_VERSION } from "../../src/lib/combos/generate.ts";
+import { METHODOLOGY_VERSION, RULES } from "../../src/lib/combos/generate.ts";
 import { MIN_CONFIDENCE } from "../../src/lib/combos/confidence.ts";
 import { toResults, type Result } from "../../src/lib/stats.ts";
 import type { ApiFootball } from "./api-football.ts";
@@ -26,15 +26,17 @@ const GENERATION_HOUR_UTC = 13;
 /**
  * Tomorrow's tickets, built once from the day's markets (and season stats if given) and never touched again.
  * With `af`, every leg is scored first and only legs at MIN_CONFIDENCE or above are used.
+ * `forDay` is a manual catch-up for another day: the 13:00 rule only paces the automatic run for tomorrow.
  */
-export async function generateCombos(db: Db, now: Date, fetchSeason?: FetchFdSeason, af?: ApiFootball): Promise<CombosResult> {
-  const day = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
-  if (now.getUTCHours() < GENERATION_HOUR_UTC) return { day, created: 0, skipped: "before-13h" };
+export async function generateCombos(db: Db, now: Date, fetchSeason?: FetchFdSeason, af?: ApiFootball, forDay?: string): Promise<CombosResult> {
+  const day = forDay ?? new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
+  if (!forDay && now.getUTCHours() < GENERATION_HOUR_UTC) return { day, created: 0, skipped: "before-13h" };
   const existing = await db.query("select 1 from public.tickets where match_day = $1::date limit 1", [day]);
   if (existing.rows.length) return { day, created: 0, skipped: "already-generated" };
 
   const { seasons, statsErrors } = fetchSeason ? await loadSeasons(db, fetchSeason) : { seasons: undefined, statsErrors: undefined };
-  let selections = await loadSelections(db, day, seasons);
+  // Matches about to start (or started: the day can be today) cannot be checked before placing.
+  let selections = await loadSelections(db, day, seasons, new Date(now.getTime() + RULES.minMinutesBeforeKickoff * 60_000));
   let enrich: Pick<CombosResult, "requests" | "shortlisted" | "enrichErrors"> = {};
   if (af) {
     const r = await enrichSelections(db, af, selections, now, await afRequestsLeft(db, now));

@@ -129,11 +129,13 @@ async function upsertAfMatch(db: Db, competitionId: number, f: AfFixture, now: D
 
 /**
  * Step 1 of the funnel, at every run (GitHub starts cron jobs hours late, so no time window is
- * reliable): tomorrow's fixtures of the allowed competitions in one call, then their odds with one
+ * reliable): the day's fixtures (tomorrow by default) of the allowed competitions in one call, then their odds with one
  * call per league (more only when the API paginates). Odds-API competitions are linked to their
  * existing matches; API-Football-only ones are created here.
  */
-export async function ingestMarkets(db: Db, af: ApiFootball, now: Date, budget = AF_DAILY_BUDGET): Promise<MarketsOutcome> {
+export async function ingestMarkets(
+  db: Db, af: ApiFootball, now: Date, budget = AF_DAILY_BUDGET, day = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10),
+): Promise<MarketsOutcome> {
   const out: MarketsOutcome = { fixtures: 0, linked: 0, created: 0, oddsFetched: 0, snapshots: 0, requests: 0, unmatched: [], errors: [] };
   const left = await afRequestsLeft(db, now, budget);
   if (left < 1) return out;
@@ -145,11 +147,10 @@ export async function ingestMarkets(db: Db, af: ApiFootball, now: Date, budget =
   ).rows;
   const byLeague = new Map(comps.map((c) => [c.af_league_id, c]));
 
-  const tomorrow = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
   let fixtures: AfFixture[];
   out.requests++;
   try {
-    fixtures = await af.fixtures(tomorrow);
+    fixtures = await af.fixtures(day);
   } catch (e) {
     out.errors.push((e as Error).message);
     return out;
@@ -168,7 +169,7 @@ export async function ingestMarkets(db: Db, af: ApiFootball, now: Date, budget =
        where m.status = 'scheduled' and c.af_league_id is not null and c.external_id not like 'af:%'
          and (m.kickoff_at at time zone 'UTC')::date = $1::date
        order by m.kickoff_at`,
-      [tomorrow],
+      [day],
     )
   ).rows;
 
@@ -222,7 +223,7 @@ export async function ingestMarkets(db: Db, af: ApiFootball, now: Date, budget =
       out.requests++;
       let items: AfOdds[];
       try {
-        ({ items, totalPages: total } = await af.leagueOdds(leagueId, season, tomorrow, page));
+        ({ items, totalPages: total } = await af.leagueOdds(leagueId, season, day, page));
       } catch (e) {
         out.errors.push(`Ligue ${leagueId} : ${(e as Error).message}`);
         if (e instanceof AfApiError || (e as HttpError).status === 429) break leagues; // the next calls would fail too (plan error, quota)

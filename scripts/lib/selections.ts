@@ -9,7 +9,7 @@ import type { Db } from "./db.ts";
  * With `seasons` (finished results per football-data competition code), each probability is blended
  * with the Poisson model of the two teams' season; matches without enough data keep the market's.
  */
-export async function loadSelections(db: Db, day: string, seasons = new Map<string, Result[]>()): Promise<Selection[]> {
+export async function loadSelections(db: Db, day: string, seasons = new Map<string, Result[]>(), notBefore = new Date(0)): Promise<Selection[]> {
   const matches = (
     await db.query<{ id: string; kickoff: string; home_id: string; home: string; away_id: string; away: string; bookmaker: string; code: string | null; home_fd: string | null; away_fd: string | null }>(
       `select m.id::text as id, m.kickoff_at as kickoff, h.id::text as home_id, h.name as home,
@@ -20,8 +20,8 @@ export async function loadSelections(db: Db, day: string, seasons = new Map<stri
        join public.teams h on h.id = m.home_team_id
        join public.teams a on a.id = m.away_team_id
        where m.status = 'scheduled' and m.markets_bookmaker is not null
-         and (m.kickoff_at at time zone 'UTC')::date = $1::date`,
-      [day],
+         and (m.kickoff_at at time zone 'UTC')::date = $1::date and m.kickoff_at > $2::timestamptz`,
+      [day, notBefore.toISOString()],
     )
   ).rows;
   if (!matches.length) return [];
