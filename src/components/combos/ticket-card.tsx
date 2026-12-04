@@ -6,7 +6,8 @@ import { BookmarkPlus, ChevronDown, Copy, SlidersHorizontal } from "lucide-react
 import { ticketText } from "@/lib/combos/slip";
 import { fmtOdds, fmtPct, fmtTotal, tierLabel } from "@/lib/formatting";
 import { ticketLegs, toast, useFavorites, useSlip } from "@/lib/store";
-import type { TicketStatus } from "@/lib/combos/display";
+import { minConfidence, type TicketStatus } from "@/lib/combos/display";
+import { MIN_CONFIDENCE } from "@/lib/combos/confidence";
 import type { LegResult } from "@/lib/combos/settle";
 import type { Ticket } from "@/lib/types";
 import { btn } from "@/components/ui/bits";
@@ -60,6 +61,7 @@ export function TicketCard({ ticket, stale, now, collapsible = false, startExpan
   // Freshness only matters before the first kickoff of a ticket still open.
   const showFreshness = status === "pending" && ticket.legs.every((l) => l.kickoffAt > now);
   const adjustable = ticket.legs.every((l) => l.market === "h2h");
+  const lowest = minConfidence(ticket.legs);
 
   if (collapsed) {
     return (
@@ -153,6 +155,12 @@ export function TicketCard({ ticket, stale, now, collapsible = false, startExpan
         </ol>
         {open && (
           <p className="mt-4 rounded-[14px] bg-white/[0.06] p-3 text-xs leading-relaxed text-hero-muted">
+            {lowest !== null && (
+              <>
+                Confiance minimale des sélections : {lowest}/100
+                {lowest < MIN_CONFIDENCE ? ", seuil abaissé pour atteindre ce palier : nettement moins fiable" : ""}.{" "}
+              </>
+            )}
             Chaque sélection ajoutée réduit la probabilité que toutes soient gagnantes. Aucune équipe n’apparaît deux fois ; les autres corrélations ne sont pas évaluées. Méthodologie v{ticket.methodologyVersion}.
           </p>
         )}

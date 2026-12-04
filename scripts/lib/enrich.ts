@@ -1,4 +1,4 @@
-import { confidence, MIN_CONFIDENCE, type MatchContext, type TeamContext } from "../../src/lib/combos/confidence.ts";
+import { BIG_TIER_STEPS, confidence, type MatchContext, type TeamContext } from "../../src/lib/combos/confidence.ts";
 import type { Selection } from "../../src/lib/combos/tiers.ts";
 import { AfApiError, UEFA_LEAGUES, type AfFixture, type AfStanding, type ApiFootball } from "./api-football.ts";
 import { cachedForDay } from "./af-cache.ts";
@@ -7,9 +7,9 @@ import type { HttpError } from "./http.ts";
 import { sameTeam } from "./results.ts";
 
 /** Step 3 of the funnel only looks closer at this many matches. */
-export const SHORTLIST = 30;
-// Head-to-head can still add 10 points: a match below this before step 3 can never reach MIN_CONFIDENCE.
-const PREFILTER = MIN_CONFIDENCE - 10;
+export const SHORTLIST = 60;
+// Head-to-head can still add 10 points: a match below this before step 3 can never reach the lowest step.
+const PREFILTER = BIG_TIER_STEPS.at(-1)! - 10;
 const H2H_GAMES = 5;
 const FINISHED = new Set(["FT", "AET", "PEN"]);
 const DAY_MS = 86_400_000;

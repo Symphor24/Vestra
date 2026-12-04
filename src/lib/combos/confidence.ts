@@ -1,8 +1,15 @@
 // Relative .ts imports: this module is shared with the Node scripts (no path aliases there).
 import type { MarketKey } from "./markets.ts";
 
-/** Legs below this score never enter a generated ticket. */
+/** Legs below this score never enter a ticket of ~100 or less. */
 export const MIN_CONFIDENCE = 75;
+/** Tiers above this odds cannot be reached with MIN_CONFIDENCE legs (they are short prices). */
+export const STRICT_MAX_TIER = 100;
+/**
+ * Bigger tiers lower the bar by steps until a ticket exists, down to the last step: odds of 500 to
+ * 20 000 need legs around 1.5–2, which the strictest scores rarely allow. Each ticket shows its lowest score.
+ */
+export const BIG_TIER_STEPS = [75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25, 20, 15, 10, 5];
 /** Below this many league games for either team, standings say too little: score 0. */
 export const MIN_GAMES = 5;
 

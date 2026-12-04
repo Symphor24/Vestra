@@ -28,3 +28,9 @@ export function displayStatus(ticket: Ticket, liveById: Map<string, LiveMatch>):
   });
   return { status: ticket.result ?? ticketStatus(legStatus), legStatus, live };
 }
+
+/** Lowest leg score of a ticket, read from the rationales the generator writes; null for tickets without scores. */
+export function minConfidence(legs: { rationale: string }[]): number | null {
+  const scores = legs.map((l) => /Confiance (\d+)\/100/.exec(l.rationale)?.[1]);
+  return scores.length && scores.every((s) => s !== undefined) ? Math.min(...scores.map(Number)) : null;
+}

@@ -1,6 +1,6 @@
-import { generateDay, type TierTicket } from "../../src/lib/combos/tiers.ts";
+import { generateDay, TIERS, type Selection, type TierTicket } from "../../src/lib/combos/tiers.ts";
 import { METHODOLOGY_VERSION, RULES } from "../../src/lib/combos/generate.ts";
-import { MIN_CONFIDENCE } from "../../src/lib/combos/confidence.ts";
+import { BIG_TIER_STEPS, MIN_CONFIDENCE, STRICT_MAX_TIER } from "../../src/lib/combos/confidence.ts";
 import { toResults, type Result } from "../../src/lib/stats.ts";
 import type { ApiFootball } from "./api-football.ts";
 import type { Db } from "./db.ts";
@@ -26,27 +26,47 @@ const GENERATION_HOUR_UTC = 13;
 /**
  * Tomorrow's tickets, built once from the day's markets (and season stats if given) and never touched again.
  * With `af`, every leg is scored first and only legs at MIN_CONFIDENCE or above are used.
- * `forDay` is a manual catch-up for another day: the 13:00 rule only paces the automatic run for tomorrow.
+ * `forDay` is a manual catch-up: the 13:00 rule only paces the automatic run for tomorrow, and the tiers
+ * still missing that day are added next to the existing tickets.
  */
 export async function generateCombos(db: Db, now: Date, fetchSeason?: FetchFdSeason, af?: ApiFootball, forDay?: string): Promise<CombosResult> {
   const day = forDay ?? new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
   if (!forDay && now.getUTCHours() < GENERATION_HOUR_UTC) return { day, created: 0, skipped: "before-13h" };
+  // A manual run for an explicit day adds the tiers still missing; existing tickets are never touched (on conflict).
   const existing = await db.query("select 1 from public.tickets where match_day = $1::date limit 1", [day]);
-  if (existing.rows.length) return { day, created: 0, skipped: "already-generated" };
+  if (existing.rows.length && !forDay) return { day, created: 0, skipped: "already-generated" };
 
   const { seasons, statsErrors } = fetchSeason ? await loadSeasons(db, fetchSeason) : { seasons: undefined, statsErrors: undefined };
   // Matches about to start (or started: the day can be today) cannot be checked before placing.
-  let selections = await loadSelections(db, day, seasons, new Date(now.getTime() + RULES.minMinutesBeforeKickoff * 60_000));
+  const selections = await loadSelections(db, day, seasons, new Date(now.getTime() + RULES.minMinutesBeforeKickoff * 60_000));
   let enrich: Pick<CombosResult, "requests" | "shortlisted" | "enrichErrors"> = {};
+  let tickets: TierTicket[];
   if (af) {
     const r = await enrichSelections(db, af, selections, now, await afRequestsLeft(db, now));
-    selections = r.selections.filter((s) => (s.confidence ?? 0) >= MIN_CONFIDENCE);
     enrich = { requests: r.requests, shortlisted: r.shortlisted, enrichErrors: r.errors };
-  }
-  const tickets = generateDay(selections);
+    tickets = scoredTickets(r.selections);
+  } else tickets = generateDay(selections);
   if (!tickets.length) return { day, created: 0, skipped: null, statsErrors, ...enrich };
   const created = await insertDay(db, tickets, day, now);
   return { day, created, skipped: created ? null : "already-generated", statsErrors, ...enrich };
+}
+
+/**
+ * Tiers up to STRICT_MAX_TIER only use legs at MIN_CONFIDENCE or above. Each bigger tier takes the first
+ * step of BIG_TIER_STEPS that reaches it, so it always exists when the day's legs allow it at all.
+ */
+export function scoredTickets(selections: Selection[]): TierTicket[] {
+  const atLeast = (min: number) => selections.filter((s) => (s.confidence ?? 0) >= min);
+  const tickets = generateDay(atLeast(MIN_CONFIDENCE)).filter((t) => t.tier <= STRICT_MAX_TIER);
+  const missing = new Set(TIERS.filter((t) => t > STRICT_MAX_TIER));
+  for (const min of BIG_TIER_STEPS) {
+    if (!missing.size) break;
+    for (const t of generateDay(atLeast(min))) {
+      if (!missing.delete(t.tier)) continue;
+      tickets.push({ ...t, featured: false }); // featuring is for the small tiers only
+    }
+  }
+  return tickets.sort((a, b) => a.tier - b.tier);
 }
 
 /** One call per enabled league. A failing league is reported, not fatal: the market alone still prices it. */
