@@ -22,13 +22,14 @@ export async function saveFixtureStats(db: Db, d: AfFixtureDetail): Promise<void
     );
   }
   if (!d.players.length) return;
+  // postgres.js types a JS boolean array as a single boolean ("cannot cast type boolean to boolean[]"): sent as text.
   await db.query(
     `insert into public.fixture_player_stats (fixture_id, player_af_id, team_af_id, name, kickoff_at, minutes, substitute, shots_on, goals)
      select $1, p, t, n, $2, m, s, so, g
-     from unnest($3::bigint[], $4::bigint[], $5::text[], $6::smallint[], $7::boolean[], $8::smallint[], $9::smallint[]) as x(p, t, n, m, s, so, g)
+     from unnest($3::bigint[], $4::bigint[], $5::text[], $6::smallint[], $7::text[]::boolean[], $8::smallint[], $9::smallint[]) as x(p, t, n, m, s, so, g)
      on conflict (fixture_id, player_af_id) do nothing`,
     [f.id, kickoff, d.players.map((p) => p.playerId), d.players.map((p) => p.teamId), d.players.map((p) => p.name),
-      d.players.map((p) => p.minutes), d.players.map((p) => p.substitute), d.players.map((p) => p.shotsOn), d.players.map((p) => p.goals)],
+      d.players.map((p) => p.minutes), d.players.map((p) => String(p.substitute)), d.players.map((p) => p.shotsOn), d.players.map((p) => p.goals)],
   );
 }
 
