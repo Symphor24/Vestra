@@ -54,3 +54,7 @@ supabase/.temp/
 # football-data.co.uk history (npm run history)
 /data/history/
 /scripts/.tmp/
+
+# Windows app (npm run desktop:build)
+/desktop/node_modules/
+/desktop/dist/

@@ -16,7 +16,11 @@
     "markets": "node --env-file-if-exists=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ingest-markets.ts",
     "results": "node --env-file-if-exists=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ingest-results.ts",
     "history": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/fetch-history.ts",
-    "backtest": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/backtest.ts"
+    "backtest": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/backtest.ts",
+    "desktop:install": "npm --prefix desktop install",
+    "desktop:dev": "npm --prefix desktop run dev",
+    "desktop:start": "npm --prefix desktop start",
+    "desktop:build": "npm --prefix desktop run build"
   },
   "dependencies": {
     "lucide-react": "^1.61.0",

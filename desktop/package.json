@@ -1,0 +1,59 @@
+{
+  "name": "vestra-desktop",
+  "productName": "Vestra",
+  "version": "0.1.0",
+  "description": "Vestra pour Windows",
+  "author": "Vestra",
+  "private": true,
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "build": "electron-builder --win --x64"
+  },
+  "build": {
+    "appId": "app.vestra.desktop",
+    "productName": "Vestra",
+    "copyright": "© Vestra",
+    "files": [
+      "main.js",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Vestra",
+      "artifactName": "Vestra-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Vestra-Portable-${version}.${ext}"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  }
+}
