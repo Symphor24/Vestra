@@ -2,13 +2,17 @@ import { settleLeg, ticketStatus, type LegResult } from "../../src/lib/combos/se
 import type { MarketKey } from "../../src/lib/combos/markets.ts";
 import type { Db } from "./db.ts";
 
-/** Definitive settlement: legs from final scores (void when postponed/cancelled), then tickets whose legs are all decided. */
+/**
+ * Definitive settlement: legs from final scores (void when postponed/cancelled), special-market legs from their
+ * settled special selection (run settleSpecials first), then tickets whose legs are all decided.
+ */
 export async function settleTickets(db: Db, now: Date): Promise<{ legs: number; tickets: number }> {
   const { rows } = await db.query<{ id: string; market_key: string; selection_key: string; status: string; home_score: number | null; away_score: number | null }>(
     `select s.id::text as id, s.market_key, s.selection_key, m.status, m.home_score, m.away_score
      from public.ticket_selections s join public.matches m on m.id = s.match_id
      join public.tickets t on t.id = s.ticket_id
-     where t.match_day is not null and s.result is null and m.status in ('finished', 'postponed', 'cancelled')`,
+     where t.match_day is not null and s.result is null and s.special_selection_id is null
+       and m.status in ('finished', 'postponed', 'cancelled')`,
   );
   let legs = 0;
   for (const r of rows) {
@@ -17,6 +21,12 @@ export async function settleTickets(db: Db, now: Date): Promise<{ legs: number; 
     await db.query("update public.ticket_selections set result = $2 where id = $1", [r.id, result]);
     legs++;
   }
+  legs += (
+    await db.query(
+      `update public.ticket_selections s set result = sp.result from public.special_selections sp
+       where sp.id = s.special_selection_id and s.result is null and sp.result is not null returning 1`,
+    )
+  ).rows.length;
 
   const open = (
     await db.query<{ id: string; results: (string | null)[] }>(

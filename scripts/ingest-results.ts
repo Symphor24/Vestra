@@ -22,8 +22,9 @@ await main(
     // Statistics history for the special markets, also what settles them.
     const stats = await collectStats(db, client, now, Math.min(STATS_CALLS_PER_RUN, (await afRequestsLeft(db, now)) - af.requests));
     // Settlement only reads the DB: a failing league must not block it. Provider failures still fail the run (visible in GitHub).
-    const settled = await settleTickets(db, now);
+    // Specials first: poker tickets take their special-market legs' results from them.
     const specials = await settleSpecials(db, now);
+    const settled = await settleTickets(db, now);
     const errors = [...fd.errors, ...af.errors, ...stats.errors];
     return {
       items: fd.finished + fd.postponedOrCancelled + af.finished + af.postponedOrCancelled + settled.legs + specials,

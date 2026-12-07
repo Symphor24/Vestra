@@ -1,6 +1,7 @@
 import { normalizedProbabilities } from "../../src/lib/odds/calc.ts";
 import { HISTORY, lineConfidence, scorerConfidence, SPECIAL_MIN_CONFIDENCE, type Confidence, type PlayerGame, type StatLine } from "../../src/lib/specials/confidence.ts";
-import type { SpecialMarket, SpecialPick } from "../../src/lib/specials/markets.ts";
+import { specialLabel, type SpecialMarket, type SpecialPick } from "../../src/lib/specials/markets.ts";
+import type { PokerSelection } from "../../src/lib/combos/tiers.ts";
 import { settleSpecial, type SpecialTotals } from "../../src/lib/specials/settle.ts";
 import { cachedForDay } from "./af-cache.ts";
 import { AfApiError, type AfInjury, type AfOdds, type ApiFootball } from "./api-football.ts";
@@ -24,6 +25,35 @@ interface Candidate {
   odds: number;
   bookmaker: string;
   confidence: Confidence;
+}
+
+interface Match {
+  id: string; fixture: string; league: number; season: number; home: string; away: string;
+  home_id: string; away_id: string; home_name: string; away_name: string; kickoff_at: string | Date;
+}
+
+/**
+ * Poker rule: the statistics confirm a pick when the two teams' recent matches (or the player's) saw it
+ * happen more often than the bookmaker's price says. A score of 0 means too little history, an expected
+ * total on the wrong side of the line or an uncertain starter: never confirmed.
+ */
+export const confirms = (c: Confidence, marketProbability: number) => c.score > 0 && c.rate !== undefined && c.rate >= marketProbability;
+
+/**
+ * Share of a scorer price that is not margin. The anytime-scorer market cannot be devigged (several players
+ * score), and its margin runs at 20–30 %: taken at 1 / price, scorers would look free and fill every poker ticket.
+ */
+export const SCORER_FAIR_SHARE = 0.8;
+
+function pokerLeg(c: Candidate, marketProbability: number, m: Match, now: Date, probability = marketProbability): PokerSelection | null {
+  if (!confirms(c.confidence, marketProbability)) return null;
+  return {
+    matchId: m.id, teamIds: [m.home_id, m.away_id], kickoffAt: new Date(m.kickoff_at).toISOString(),
+    market: c.market, pick: c.pick, odds: c.odds, probability, marketProbability,
+    confidence: c.confidence.score, confidenceReasons: c.confidence.reasons, observedAt: now.toISOString(), dropped: false,
+    label: specialLabel(c.market, c.pick, c.line, c.player?.name ?? null), matchLabel: `${m.home_name} – ${m.away_name}`,
+    special: { market: c.market, line: c.line, pick: c.pick, player: c.player, bookmaker: c.bookmaker, confidence: c.confidence.score, reasons: c.confidence.reasons },
+  };
 }
 
 /** bet365 when it prices the bet, else the first book that does (alphabetical): one source per bet. */
@@ -67,17 +97,19 @@ export interface SpecialsResult {
  * Tomorrow's special selections, once a day from 13:00 UTC: every over/under line and scorer the
  * bookmaker prices is scored from our statistics history; only the best line per match and market,
  * and scorers, at SPECIAL_MIN_CONFIDENCE or above are kept. A market without odds or history is skipped.
+ * `poker` collects every line and scorer the statistics confirm (see pokerLeg), whatever its score.
  */
-export async function generateSpecials(db: Db, af: ApiFootball, now: Date, budget: number): Promise<SpecialsResult> {
+export async function generateSpecials(db: Db, af: ApiFootball, now: Date, budget: number, poker: PokerSelection[] = []): Promise<SpecialsResult> {
   const day = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
   const out: SpecialsResult = { day, created: 0, skipped: null, requests: 0, errors: [] };
   if (now.getUTCHours() < GENERATION_HOUR_UTC) return { ...out, skipped: "before-13h" };
   if ((await db.query("select 1 from public.special_selections where match_day = $1::date limit 1", [day])).rows.length) return { ...out, skipped: "already-generated" };
 
   const matches = (
-    await db.query<{ id: string; fixture: string; league: number; season: number; home: string; away: string }>(
+    await db.query<Match>(
       `select m.id::text as id, m.api_football_id::text as fixture, c.af_league_id as league, m.af_season as season,
-         h.af_id::text as home, a.af_id::text as away
+         h.af_id::text as home, a.af_id::text as away, h.id::text as home_id, a.id::text as away_id,
+         h.name as home_name, a.name as away_name, m.kickoff_at
        from public.matches m join public.competitions c on c.id = m.competition_id
        join public.teams h on h.id = m.home_team_id join public.teams a on a.id = m.away_team_id
        where m.status = 'scheduled' and (m.kickoff_at at time zone 'UTC')::date = $1::date
@@ -150,15 +182,21 @@ export async function generateSpecials(db: Db, af: ApiFootball, now: Date, budge
         if (pOver === undefined) continue;
         for (const [pick, p, odd] of [["over", pOver, price.over], ["under", pUnder, price.under]] as const) {
           const c = lineConfidence(market, pick, line, p, lines(m.home, market), lines(m.away, market), fouls !== null && foulsAway !== null ? fouls + foulsAway : undefined);
-          if (c.score >= SPECIAL_MIN_CONFIDENCE && (!best || c.score > best.confidence.score)) {
-            best = { matchId: m.id, market, line, pick, player: null, odds: odd, bookmaker: bet.bookmaker, confidence: c };
-          }
+          const candidate: Candidate = { matchId: m.id, market, line, pick, player: null, odds: odd, bookmaker: bet.bookmaker, confidence: c };
+          if (c.score >= SPECIAL_MIN_CONFIDENCE && (!best || c.score > best.confidence.score)) best = candidate;
+          const leg = pokerLeg(candidate, p, m, now);
+          if (leg) poker.push(leg);
         }
       }
       if (best) keep.push(best);
     }
     try {
-      keep.push(...(await scorers(db, m, o, of, avgOf, (fixture) => cachedForDay(db, `injuries:${fixture}`, now, () => call(() => af.injuries(fixture))))));
+      const found = await scorers(db, m, o, of, avgOf, (fixture) => cachedForDay(db, `injuries:${fixture}`, now, () => call(() => af.injuries(fixture))));
+      keep.push(...found.filter((c) => c.confidence.score >= SPECIAL_MIN_CONFIDENCE));
+      for (const c of found) {
+        const leg = pokerLeg(c, 1 / c.odds, m, now, SCORER_FAIR_SHARE / c.odds);
+        if (leg) poker.push(leg);
+      }
     } catch (e) {
       out.errors.push(`Buteurs ${m.fixture} : ${(e as Error).message}`);
       if (stop(e)) break;
@@ -201,7 +239,7 @@ async function scorers(
     const conceded = avgOf(of(opponent).map((h) => h.goals_against));
     // Implied probability with the margin left in: across ~50 players it cannot be removed reliably.
     const pre = scorerConfidence(1 / price, games, conceded, false);
-    if (pre.score < SPECIAL_MIN_CONFIDENCE) continue;
+    if (pre.score < SPECIAL_MIN_CONFIDENCE && !confirms(pre, 1 / price)) continue; // neither published nor poker
     found.push({ matchId: m.id, market: "scorer", line: null, pick: "yes", player: { id: Number(p.player), name: value, teamId: Number(p.team) }, odds: price, bookmaker: bet.bookmaker, confidence: pre });
   }
   if (!found.length) return [];

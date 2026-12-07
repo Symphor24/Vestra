@@ -1,5 +1,6 @@
 // Relative .ts imports: this module is shared with the Node scripts (no path aliases there).
 import type { MarketKey } from "./markets.ts";
+import type { SpecialMarket, SpecialPick } from "../specials/markets.ts";
 
 /** Every tier a ticket was ever generated for: older days still show theirs. */
 export const TIERS = [2, 5, 10, 20, 50, 100, 500, 1000, 5000, 20000] as const;
@@ -26,15 +27,27 @@ export const SAFE_MAX_ODDS = 2.2;
  * 9.50 outsider counts for less than its market probability (long shots also carry most of the margin),
  * and by its confidence score when it has one.
  */
-export function legScore(s: Selection): number {
+export function legScore(s: Selection<string>): number {
   return s.probability * Math.min(1, SAFE_MAX_ODDS / s.odds) * (s.confidence === undefined ? 1 : s.confidence / 100);
 }
 
-export interface Selection {
+/** What a poker leg on a special market needs to be stored and settled (special_selections). */
+export interface SpecialLeg {
+  market: SpecialMarket;
+  line: number | null;
+  pick: SpecialPick;
+  player: { id: number; name: string; teamId: number } | null;
+  bookmaker: string;
+  confidence: number;
+  reasons: string[];
+}
+
+/** A leg the search can use; `M` widens to special markets for poker tickets only. */
+export interface Selection<M extends string = MarketKey> {
   matchId: string;
   teamIds: [string, string];
   kickoffAt: string;
-  market: MarketKey;
+  market: M;
   pick: string;
   odds: number;
   /** Estimated probability: the margin-free market one, blended with the stats model when available. */
@@ -48,11 +61,15 @@ export interface Selection {
   dropped: boolean;
   label: string;
   matchLabel: string;
+  /** Set on special-market legs (poker tickets only). */
+  special?: SpecialLeg;
 }
 
-export interface TierTicket {
+export type PokerSelection = Selection<MarketKey | SpecialMarket>;
+
+export interface TierTicket<S extends Selection<string> = Selection> {
   tier: Tier;
-  legs: Selection[];
+  legs: S[];
   totalOdds: number;
   probability: number;
   featured: boolean;
@@ -64,7 +81,7 @@ export function tierBand(t: Tier): [number, number] {
 
 // Legs are a parent-linked list so extending a state never copies an array.
 interface State {
-  leg: Selection | null;
+  leg: Selection<string> | null;
   parent: State | null;
   count: number;
   odds: number;
@@ -79,8 +96,8 @@ function usesMatch(st: State, matchIds: Set<string>): boolean {
   return false;
 }
 
-function legsOf(st: State): Selection[] {
-  const legs: Selection[] = [];
+function legsOf(st: State): Selection<string>[] {
+  const legs: Selection<string>[] = [];
   for (let n: State | null = st; n?.leg; n = n.parent) legs.unshift(n.leg);
   return legs;
 }
@@ -88,12 +105,12 @@ function legsOf(st: State): Selection[] {
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Selections grouped by match, in a canonical order so the output never depends on input order. */
-function canonicalMatches(selections: Selection[]): Selection[][] {
+function canonicalMatches<S extends Selection<string>>(selections: S[]): S[][] {
   // Odds ≤ 1 cannot be priced into a ticket (and would break the log-odds slots).
   const sorted = selections.filter((s) => s.odds > 1).sort(
     (a, b) => cmp(a.kickoffAt, b.kickoffAt) || cmp(a.matchId, b.matchId) || cmp(a.market, b.market) || cmp(a.pick, b.pick),
   );
-  const groups: Selection[][] = [];
+  const groups: S[][] = [];
   for (const s of sorted) {
     const last = groups.at(-1);
     if (last && last[0].matchId === s.matchId) last.push(s);
@@ -106,7 +123,14 @@ function canonicalMatches(selections: Selection[]): Selection[][] {
  * Best-scoring accumulator per tier, from one shared search: a cell's content only depends on the
  * cells below it, so searching every tier at once gives each tier the same result as its own search.
  */
-function searchTiers(selections: Selection[], tiers: readonly Tier[]): Map<Tier, Selection[]> {
+export interface SearchOptions {
+  maxLegs: number;
+  /** What the search maximises, multiplied over the legs. */
+  score: (s: Selection<string>) => number;
+}
+const DEFAULT_SEARCH: SearchOptions = { maxLegs: MAX_LEGS, score: legScore };
+
+function searchTiers<S extends Selection<string>>(selections: S[], tiers: readonly Tier[], opts: SearchOptions): Map<Tier, S[]> {
   const matches = canonicalMatches(selections);
   // Per tier: best finished ticket per leg count, so the 1 % tie rule can be applied at the end.
   const bands = tiers.map((t) => ({ tier: t, band: tierBand(t), byLegs: new Map<number, State>() }));
@@ -150,7 +174,7 @@ function searchTiers(selections: Selection[], tiers: readonly Tier[]): Map<Tier,
     const tables = new Map<number, State[][]>();
     const offer = (st: State) => {
       // Leg count is part of the key: a full state (MAX_LEGS) must not push out a shorter one that can still grow.
-      const key = st.contested * (MAX_LEGS + 1) + st.count;
+      const key = st.contested * (opts.maxLegs + 1) + st.count;
       let table = tables.get(key);
       if (!table) tables.set(key, (table = Array.from({ length: slots }, () => [])));
       const cell = table[Math.min(slots - 1, Math.floor(Math.log(st.odds) / SLOT_WIDTH))];
@@ -163,7 +187,7 @@ function searchTiers(selections: Selection[], tiers: readonly Tier[]): Map<Tier,
     };
     for (const st of states) {
       offer(st); // skip this match
-      if (st.count >= MAX_LEGS || (conflicts[mi] && usesMatch(st, conflicts[mi]))) continue;
+      if (st.count >= opts.maxLegs || (conflicts[mi] && usesMatch(st, conflicts[mi]))) continue;
       for (const s of match) {
         const odds = st.odds * s.odds;
         if (odds > maxHi) continue;
@@ -173,7 +197,7 @@ function searchTiers(selections: Selection[], tiers: readonly Tier[]): Map<Tier,
           count: st.count + 1,
           odds,
           probability: st.probability * s.probability,
-          score: st.score * legScore(s),
+          score: st.score * opts.score(s),
           contested: st.contested | contestedBit[mi],
         };
         if (child.count >= 2) record(child);
@@ -183,29 +207,30 @@ function searchTiers(selections: Selection[], tiers: readonly Tier[]): Map<Tier,
     states = [...tables.values()].flat(2);
   });
 
-  const result = new Map<Tier, Selection[]>();
+  const result = new Map<Tier, S[]>();
   for (const { tier, byLegs } of bands) {
     if (byLegs.size === 0) continue;
     const max = Math.max(...[...byLegs.values()].map((s) => s.score));
     const fewest = Math.min(...[...byLegs].filter(([, s]) => s.score >= max * TIE_RATIO).map(([n]) => n));
-    result.set(tier, legsOf(byLegs.get(fewest)!));
+    result.set(tier, legsOf(byLegs.get(fewest)!) as S[]);
   }
   return result;
 }
 
 /** Best-scoring accumulator whose total odds fall in the tier's band, or null if none exists. */
-export function buildTier(selections: Selection[], tier: Tier): Selection[] | null {
-  return searchTiers(selections, [tier]).get(tier) ?? null;
+export function buildTier<S extends Selection<string>>(selections: S[], tier: Tier, opts: SearchOptions = DEFAULT_SEARCH): S[] | null {
+  return searchTiers(selections, [tier], opts).get(tier) ?? null;
 }
 
-const legKey = (s: Selection) => `${s.matchId}|${s.market}|${s.pick}`;
+// The label tells apart two lines of one special market (over 9.5 / over 10.5 corners).
+const legKey = (s: Selection<string>) => `${s.matchId}|${s.market}|${s.pick}|${s.label}`;
 
-/** One ticket per generated tier, smallest first; a selection leaves the pool once it is in MAX_USES tickets. */
-export function generateDay(selections: Selection[]): TierTicket[] {
+/** One ticket per tier, smallest first; a selection leaves the pool once it is in MAX_USES tickets. */
+export function generateTiers<S extends Selection<string>>(selections: S[], tiers: readonly Tier[], opts: SearchOptions = DEFAULT_SEARCH): TierTicket<S>[] {
   const uses = new Map<string, number>();
-  const tickets: TierTicket[] = [];
-  for (const tier of GENERATED_TIERS) {
-    const legs = buildTier(selections.filter((s) => (uses.get(legKey(s)) ?? 0) < MAX_USES), tier);
+  const tickets: TierTicket<S>[] = [];
+  for (const tier of tiers) {
+    const legs = buildTier(selections.filter((s) => (uses.get(legKey(s)) ?? 0) < MAX_USES), tier, opts);
     if (!legs) continue;
     for (const l of legs) uses.set(legKey(l), (uses.get(legKey(l)) ?? 0) + 1);
     tickets.push({
@@ -226,3 +251,20 @@ export function generateDay(selections: Selection[]): TierTicket[] {
   });
   return tickets;
 }
+
+/** The day's regular tickets. */
+export const generateDay = (selections: Selection[]) => generateTiers(selections, GENERATED_TIERS);
+
+/** "Coups de poker": the big tiers, shown under their own banner (older 1 000+ tickets included). */
+export const POKER_TIERS: readonly Tier[] = [1000, 5000, 20000];
+export const isPoker = (t: Tier) => t >= POKER_TIERS[0];
+/** Each leg the bookmaker's margin shrinks the chance, so a long shot is reached with few legs. */
+export const POKER_MAX_LEGS = 6;
+
+/**
+ * The best chance of reaching each poker tier: P(ticket) = Π probability = (Π probability × odds) / total odds,
+ * so for a given total the search maximises the product of probabilities, which favours few legs and
+ * low-margin markets. The pool decides what counts as a confirmed leg (see scripts/lib/poker.ts).
+ */
+export const generatePokerDay = (selections: PokerSelection[]) =>
+  generateTiers(selections, POKER_TIERS, { maxLegs: POKER_MAX_LEGS, score: (s) => s.probability });

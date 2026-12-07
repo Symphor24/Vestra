@@ -1,4 +1,4 @@
-import { generateDay, type Selection, type TierTicket } from "../../src/lib/combos/tiers.ts";
+import { generateDay, isPoker, type Selection, type TierTicket } from "../../src/lib/combos/tiers.ts";
 import { METHODOLOGY_VERSION, RULES } from "../../src/lib/combos/generate.ts";
 import { MIN_CONFIDENCE } from "../../src/lib/combos/confidence.ts";
 import { toResults, type Result } from "../../src/lib/stats.ts";
@@ -29,7 +29,11 @@ const GENERATION_HOUR_UTC = 13;
  * `forDay` is a manual catch-up: the 13:00 rule only paces the automatic run for tomorrow, and the tiers
  * still missing that day are added next to the existing tickets.
  */
-export async function generateCombos(db: Db, now: Date, fetchSeason?: FetchFdSeason, af?: ApiFootball, forDay?: string): Promise<CombosResult> {
+export async function generateCombos(
+  db: Db, now: Date, fetchSeason?: FetchFdSeason, af?: ApiFootball, forDay?: string,
+  /** Receives the day's scored selections (for the poker tickets). */
+  scored: Selection[] = [],
+): Promise<CombosResult> {
   const day = forDay ?? new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
   if (!forDay && now.getUTCHours() < GENERATION_HOUR_UTC) return { day, created: 0, skipped: "before-13h" };
   // A manual run for an explicit day adds the tiers still missing; existing tickets are never touched (on conflict).
@@ -44,6 +48,7 @@ export async function generateCombos(db: Db, now: Date, fetchSeason?: FetchFdSea
   if (af) {
     const r = await enrichSelections(db, af, selections, now, await afRequestsLeft(db, now));
     enrich = { requests: r.requests, shortlisted: r.shortlisted, enrichErrors: r.errors };
+    scored.push(...r.selections);
     tickets = scoredTickets(r.selections);
   } else tickets = generateDay(selections);
   if (!tickets.length) return { day, created: 0, skipped: null, statsErrors, ...enrich };
@@ -77,11 +82,13 @@ async function loadSeasons(db: Db, fetchSeason: FetchFdSeason) {
  * The whole day in one statement, so it is stored completely or not at all. A concurrent run that
  * lost the race inserts nothing (on conflict) and reports "already-generated".
  */
-async function insertDay(db: Db, tickets: TierTicket[], day: string, now: Date): Promise<number> {
+export async function insertDay<S extends Selection<string>>(
+  db: Db, tickets: TierTicket<S>[], day: string, now: Date, specialId: (leg: S) => number | null = () => null,
+): Promise<number> {
   const payload = tickets.map((t) => ({
-    title: `Combiné ~${t.tier}`, category: String(t.tier), total_odds: t.totalOdds, probability: t.probability, featured: t.featured,
+    title: `${isPoker(t.tier) ? "Coup de poker" : "Combiné"} ~${t.tier}`, category: String(t.tier), total_odds: t.totalOdds, probability: t.probability, featured: t.featured,
     legs: t.legs.map((l, i) => ({
-      position: i + 1, match_id: l.matchId, market: l.market, pick: l.pick, odds: l.odds, observed_at: l.observedAt,
+      position: i + 1, match_id: l.matchId, market: l.market, pick: l.pick, odds: l.odds, observed_at: l.observedAt, special_selection_id: specialId(l),
       rationale: `Cote ${l.odds.toFixed(2)}, ${rationaleProbability(l)}${l.dropped ? ", cote en baisse" : ""}${rationaleConfidence(l)}`,
     })),
   }));
@@ -94,11 +101,11 @@ async function insertDay(db: Db, tickets: TierTicket[], day: string, now: Date):
        on conflict (match_day, category) where match_day is not null do nothing
        returning id, category
      ), s as (
-       insert into public.ticket_selections (ticket_id, match_id, market_key, selection_key, odds_at_generation, observed_at, rationale, position)
-       select t.id, l.match_id, l.market, l.pick, l.odds, l.observed_at, l.rationale, l.position
+       insert into public.ticket_selections (ticket_id, match_id, market_key, selection_key, odds_at_generation, observed_at, rationale, position, special_selection_id)
+       select t.id, l.match_id, l.market, l.pick, l.odds, l.observed_at, l.rationale, l.position, l.special_selection_id
        from t
        join jsonb_to_recordset($1::text::jsonb) as x(category text, legs jsonb) on x.category = t.category
-       cross join lateral jsonb_to_recordset(x.legs) as l(position int, match_id bigint, market text, pick text, odds numeric, observed_at timestamptz, rationale text)
+       cross join lateral jsonb_to_recordset(x.legs) as l(position int, match_id bigint, market text, pick text, odds numeric, observed_at timestamptz, rationale text, special_selection_id bigint)
      )
      select count(*)::int as n from t`,
     [JSON.stringify(payload), day, now.toISOString(), METHODOLOGY_VERSION],
@@ -106,14 +113,14 @@ async function insertDay(db: Db, tickets: TierTicket[], day: string, now: Date):
   return (rows[0] as { n: number }).n;
 }
 
-function rationaleConfidence(l: TierTicket["legs"][number]): string {
+function rationaleConfidence(l: Selection<string>): string {
   if (l.confidence === undefined) return "";
   return `. Confiance ${l.confidence}/100${l.confidenceReasons?.length ? ` (${l.confidenceReasons.join(", ")})` : ""}`;
 }
 
 const pct = (p: number) => `${(p * 100).toFixed(1)} %`;
 
-function rationaleProbability(l: TierTicket["legs"][number]): string {
+function rationaleProbability(l: Selection<string>): string {
   if (l.modelProbability === undefined) return `probabilité selon le marché ${pct(l.probability)}`;
   return `probabilité estimée ${pct(l.probability)} (marché ${pct(l.marketProbability!)}, statistiques de la saison ${pct(l.modelProbability)})`;
 }

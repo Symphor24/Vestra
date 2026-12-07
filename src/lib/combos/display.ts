@@ -1,6 +1,9 @@
 import type { LiveMatch, LiveState } from "../live.ts";
 import { settleLeg, ticketStatus, type LegResult, type MatchState } from "./settle.ts";
 import type { Ticket } from "../types.ts";
+import { MARKET_PICKS, type MarketKey } from "./markets.ts";
+
+const isMarketKey = (m: string): m is MarketKey => m in MARKET_PICKS;
 
 const LIVE_STATE: Record<LiveState, MatchState> = { live: "live", paused: "live", finished: "finished", off: "scheduled", scheduled: "scheduled" };
 // Only a postponed or cancelled match voids a leg; SUSPENDED or unknown statuses stay pending.
@@ -24,7 +27,9 @@ export function displayStatus(ticket: Ticket, liveById: Map<string, LiveMatch>):
   const legStatus = ticket.legs.map((l, i) => {
     if (l.result) return l.result;
     const m = live[i];
-    return m ? settleLeg(l.market, l.outcome, m.home.score, m.away.score, matchState(m)) : "pending";
+    // A special market (corners, scorer…) cannot be read from the score: it waits for the statistics.
+    if (!m || !isMarketKey(l.market)) return "pending";
+    return settleLeg(l.market, l.outcome, m.home.score, m.away.score, matchState(m));
   });
   return { status: ticket.result ?? ticketStatus(legStatus), legStatus, live };
 }

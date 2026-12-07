@@ -5,7 +5,7 @@ import { Layers } from "lucide-react";
 import type { DisplayTicket } from "@/lib/data";
 import { ageHours, STALE_AFTER_HOURS } from "@/lib/odds/calc";
 import { tierLabel } from "@/lib/formatting";
-import { TIERS, type Tier } from "@/lib/combos/tiers";
+import { isPoker, TIERS, type Tier } from "@/lib/combos/tiers";
 import { EmptyState, SectionTitle } from "@/components/ui/bits";
 import { TicketCard } from "./ticket-card";
 
@@ -37,8 +37,11 @@ function Chip({ on, children, onClick }: { on: boolean; children: React.ReactNod
 }
 
 /** `day` is the day whose featured tickets start open at the top of the list. */
-export function TicketsBrowser({ tickets, now, day }: { tickets: DisplayTicket[]; now: string; day: string }) {
-  const [tab, setTab] = useState<Tab>(tickets.some((t) => tabOf(t) === "pending") ? "pending" : "won");
+export function TicketsBrowser({ tickets: all, now, day }: { tickets: DisplayTicket[]; now: string; day: string }) {
+  const [poker, setPoker] = useState(false);
+  const tickets = all.filter((t) => isPoker(t.tier) === poker);
+  const pokerCount = all.filter((t) => isPoker(t.tier)).length;
+  const [tab, setTab] = useState<Tab>(all.some((t) => !isPoker(t.tier) && tabOf(t) === "pending") ? "pending" : "won");
   const [tier, setTier] = useState<Tier | null>(null);
   const nowD = new Date(now);
 
@@ -50,7 +53,31 @@ export function TicketsBrowser({ tickets, now, day }: { tickets: DisplayTicket[]
 
   return (
     <>
-      <div className="mt-8 flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Statut des combinés">
+      {pokerCount > 0 && (
+        <div className="mt-8 flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Type de combinés">
+          {([[false, "Combinés", all.length - pokerCount], [true, "Coups de poker", pokerCount]] as const).map(([k, label, n]) => (
+            <Chip
+              key={label}
+              on={poker === k}
+              onClick={() => {
+                setPoker(k);
+                setTier(null);
+                setTab(all.some((t) => isPoker(t.tier) === k && tabOf(t) === "pending") ? "pending" : "won");
+              }}
+            >
+              {label} ({n})
+            </Chip>
+          ))}
+        </div>
+      )}
+      {poker && (
+        <p className="mt-3 rounded-card border border-line bg-surface p-4 text-sm leading-relaxed text-muted">
+          <strong className="text-text">Coups de poker</strong> : très grosses cotes (~1 000 à ~20 000), 6 sélections au plus, choisies pour
+          maximiser la chance de passer. Corners, cartons, hors-jeu, tirs cadrés et buteurs n’y entrent que si les derniers matchs des
+          équipes (ou du joueur) leur ont donné raison plus souvent que la cote ne le dit. Environ 1 chance sur 1 000 : à jouer petit, pour le cas où.
+        </p>
+      )}
+      <div className={`${pokerCount > 0 ? "mt-4" : "mt-8"} flex gap-2 overflow-x-auto pb-1`} role="group" aria-label="Statut des combinés">
         {TABS.map(([k, label]) => (
           <Chip
             key={k}

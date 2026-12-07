@@ -55,7 +55,7 @@ export interface Match {
 
 export interface Leg {
   matchId: string;
-  /** Special markets only reach the personal slip, never a generated ticket. */
+  /** Special markets reach the personal slip and poker tickets (~1 000+). */
   market: MarketKey | SpecialMarket;
   /** A 1X2 outcome for "h2h", otherwise the pick of the market (over, yes, 1X…). */
   outcome: string;
@@ -70,7 +70,8 @@ export interface Ticket {
   id: string;
   tier: Tier;
   legs: (Leg & {
-    market: MarketKey;
+    /** Special markets only appear in poker tickets; they settle from statistics, not from the score. */
+    market: MarketKey | SpecialMarket;
     rationale: string;
     result: LegResult | null;
     kickoffAt: string;

@@ -8,6 +8,7 @@ import { fmtOdds, fmtPct, fmtTotal, tierLabel } from "@/lib/formatting";
 import { ticketLegs, toast, useFavorites, useSlip } from "@/lib/store";
 import { minConfidence, type TicketStatus } from "@/lib/combos/display";
 import { MIN_CONFIDENCE } from "@/lib/combos/confidence";
+import { isPoker } from "@/lib/combos/tiers";
 import type { LegResult } from "@/lib/combos/settle";
 import type { Ticket } from "@/lib/types";
 import { btn } from "@/components/ui/bits";
@@ -62,6 +63,8 @@ export function TicketCard({ ticket, stale, now, collapsible = false, startExpan
   const showFreshness = status === "pending" && ticket.legs.every((l) => l.kickoffAt > now);
   const adjustable = ticket.legs.every((l) => l.market === "h2h");
   const lowest = minConfidence(ticket.legs);
+  const poker = isPoker(ticket.tier);
+  const kind = poker ? "Coup de poker" : "Combiné";
 
   if (collapsed) {
     return (
@@ -79,7 +82,7 @@ export function TicketCard({ ticket, stale, now, collapsible = false, startExpan
         >
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-2 font-semibold">
-              Combiné {tierLabel(ticket.tier)} {status === "void" && <StatusPill status={status} />}
+              {kind} {tierLabel(ticket.tier)} {status === "void" && <StatusPill status={status} />}
             </span>
             <span className="mt-0.5 block text-xs text-hero-muted">
               {ticket.legs.length} sélections{ticket.probability !== null && `, ${probabilityText(ticket.probability)} selon le marché`}
@@ -99,7 +102,7 @@ export function TicketCard({ ticket, stale, now, collapsible = false, startExpan
         <div className="relative flex items-start justify-between gap-4">
           <div>
             <h3 className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold">
-              <span className="whitespace-nowrap">Combiné {tierLabel(ticket.tier)}</span> <StatusPill status={status} />
+              <span className="whitespace-nowrap">{kind} {tierLabel(ticket.tier)}</span> <StatusPill status={status} />
               {startExpanded && <span className="whitespace-nowrap rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium text-accent-ink">À la une</span>}
             </h3>
             {ticket.probability !== null && (
@@ -155,11 +158,18 @@ export function TicketCard({ ticket, stale, now, collapsible = false, startExpan
         </ol>
         {open && (
           <p className="mt-4 rounded-[14px] bg-white/[0.06] p-3 text-xs leading-relaxed text-hero-muted">
-            {lowest !== null && (
+            {poker ? (
               <>
-                Confiance minimale des sélections : {lowest}/100
-                {lowest < MIN_CONFIDENCE ? ", seuil abaissé pour atteindre ce palier : nettement moins fiable" : ""}.{" "}
+                Coup de poker : chaque sélection est confirmée par les statistiques récentes des équipes ou du joueur, mais un tel combiné ne passe qu’exceptionnellement
+                {ticket.probability ? ` (environ 1 chance sur ${Math.round(1 / ticket.probability).toLocaleString("fr-FR")})` : ""}. À jouer petit.{" "}
               </>
+            ) : (
+              lowest !== null && (
+                <>
+                  Confiance minimale des sélections : {lowest}/100
+                  {lowest < MIN_CONFIDENCE ? ", seuil abaissé pour atteindre ce palier : nettement moins fiable" : ""}.{" "}
+                </>
+              )
             )}
             Chaque sélection ajoutée réduit la probabilité que toutes soient gagnantes. Aucune équipe n’apparaît deux fois ; les autres corrélations ne sont pas évaluées. Méthodologie v{ticket.methodologyVersion}.
           </p>

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { MARKET_PICKS, pickLabel, type MarketKey } from "../combos/markets.ts";
 import type { MatchState } from "../combos/settle.ts";
 import { TIERS } from "../combos/tiers.ts";
-import { SPECIAL_MARKETS, type SpecialMarket, type SpecialSelection } from "../specials/markets.ts";
+import { SPECIAL_MARKETS, specialLabel, type SpecialMarket, type SpecialPick, type SpecialSelection } from "../specials/markets.ts";
 import type { Match, Ticket } from "../types.ts";
 
 // Validates what ui_matches / ui_tickets return before it reaches the UI.
@@ -44,6 +44,8 @@ const tier = z.string().transform((c, ctx) => {
   return t ?? z.NEVER;
 });
 const market = z.enum(Object.keys(MARKET_PICKS) as [MarketKey, ...MarketKey[]]);
+const specialMarket = z.enum(SPECIAL_MARKETS.map(([m]) => m) as [SpecialMarket, ...SpecialMarket[]]);
+const isSpecial = (m: MarketKey | SpecialMarket): m is SpecialMarket => specialMarket.safeParse(m).success;
 const result = z.enum(["won", "lost", "void"]).nullable();
 // Raw matches.status → what settleLeg expects.
 const MATCH_STATE: Record<string, MatchState> = { scheduled: "scheduled", live: "live", finished: "finished", postponed: "void", cancelled: "void" };
@@ -63,7 +65,7 @@ const TicketRow = z.object({
     .array(
       z.object({
         matchId: z.string(),
-        market,
+        market: z.union([market, specialMarket]),
         outcome: z.string(),
         odds,
         observedAt: ts,
@@ -76,6 +78,9 @@ const TicketRow = z.object({
         awayScore: z.number().int().nullable(),
         home: team.omit({ id: true }),
         away: team.omit({ id: true }),
+        // Special-market legs (poker): their line or player. Optional: the app may deploy before the migration.
+        line: z.number().nullable().optional(),
+        player: z.string().nullable().optional(),
       }),
     )
     .min(1),
@@ -91,10 +96,12 @@ export function parseTickets(json: unknown): Ticket[] {
   return z.array(TicketRow).parse(rows).map(({ category, legs, ...t }) => ({
     ...t,
     tier: category,
-    legs: legs.map(({ home, away, matchStatus, ...l }) => ({
+    legs: legs.map(({ home, away, matchStatus, line, player, ...l }) => ({
       ...l,
       matchState: matchStatus,
-      label: pickLabel(l.market, l.outcome, home.shortName, away.shortName),
+      label: isSpecial(l.market)
+        ? specialLabel(l.market, l.outcome as SpecialPick, line ?? null, player ?? null)
+        : pickLabel(l.market, l.outcome, home.shortName, away.shortName),
       matchLabel: `${home.name} – ${away.name}`,
     })),
   }));

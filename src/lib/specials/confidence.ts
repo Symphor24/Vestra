@@ -8,7 +8,8 @@ export const MIN_SAMPLES = 5;
 /** How many recent matches of a team are looked at. */
 export const HISTORY = 10;
 
-export interface Confidence { score: number; reasons: string[] }
+/** `rate`: how often the event happened in the history the score read (line cleared, player scored). */
+export interface Confidence { score: number; reasons: string[]; rate?: number }
 /** One past match of a team for the market's statistic: what it made, what its opponent made, and where. */
 export interface StatLine { for: number; against: number; home: boolean }
 export interface PlayerGame { minutes: number | null; substitute: boolean; goals: number | null; shotsOn: number | null }
@@ -16,7 +17,7 @@ export interface PlayerGame { minutes: number | null; substitute: boolean; goals
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const fmt = (x: number) => x.toFixed(1).replace(".", ",");
-const done = (s: number, reasons: string[]): Confidence => ({ score: Math.round(Math.min(100, Math.max(0, s))), reasons });
+const done = (s: number, reasons: string[], rate?: number): Confidence => ({ score: Math.round(Math.min(100, Math.max(0, s))), reasons, rate });
 
 /** The side's matches at the venue it plays at, when there are enough; its recent matches otherwise. */
 function venue(lines: StatLine[], home: boolean): StatLine[] {
@@ -50,7 +51,7 @@ export function lineConfidence(
       reasons.push(`${fmt(fouls)} fautes par match`);
     }
   }
-  return done(s, reasons);
+  return done(s, reasons, hits);
 }
 
 /**
@@ -74,5 +75,5 @@ export function scorerConfidence(probability: number, games: PlayerGame[], oppon
     s += 15 * clamp(opponentConceded / 2);
     reasons.push(`l'adversaire encaisse ${fmt(opponentConceded)} buts par match`);
   }
-  return done(s, reasons);
+  return done(s, reasons, scored);
 }
