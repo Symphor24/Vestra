@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { classicPokerLegs, POKER_MIN_CONFIDENCE } from "../../scripts/lib/poker";
 import { confirms } from "../../scripts/lib/specials";
-import { generatePokerDay, POKER_MAX_LEGS, POKER_TIERS, type PokerSelection, type Selection } from "../../src/lib/combos/tiers";
+import { generatePokerDay, generateWeek, legScore, oneMatchPerTeam, POKER_MAX_LEGS, POKER_TIERS, WEEK_BIG_TIERS, WEEK_MAX_LEGS, WEEK_TIERS, type PokerSelection, type Selection } from "../../src/lib/combos/tiers";
 
 const leg = (match: string, odds: number, probability: number, extra: Partial<PokerSelection> = {}): PokerSelection => ({
   matchId: match, teamIds: [`${match}h`, `${match}a`], kickoffAt: "2026-12-08T20:00:00Z", market: "totals_2.5", pick: "over",
@@ -48,5 +48,26 @@ describe("confirms", () => {
     expect(confirms({ score: 40, reasons: [], rate: 0.25 }, 0.3)).toBe(false);
     expect(confirms({ score: 0, reasons: [], rate: 0.9 }, 0.3)).toBe(false); // expected total on the wrong side, or no history
     expect(confirms({ score: 40, reasons: [] }, 0.3)).toBe(false);
+  });
+});
+
+describe("generateWeek", () => {
+  const scored = (match: string, odds: number, confidence: number, teams?: [string, string], day = 8): Selection =>
+    leg(match, odds, 0.95 / odds, { market: "h2h", pick: "home", confidence, kickoffAt: `2026-12-${String(day).padStart(2, "0")}T20:00:00Z`, ...(teams && { teamIds: teams }) }) as Selection;
+
+  it("keeps each team's best match only", () => {
+    const pool = [scored("a", 1.5, 90, ["psg", "x"]), scored("b", 1.5, 80, ["psg", "y"], 12), scored("c", 1.5, 80, ["z", "w"])];
+    expect(new Set(oneMatchPerTeam(pool, legScore).map((s) => s.matchId))).toEqual(new Set(["a", "c"]));
+  });
+
+  it("builds the solid tiers from 75+ legs and the big ones from 60+, 14 legs at most, never featured", () => {
+    // Twenty matches over the week: solid legs at 1.30 to 1.50, weaker ones (65) at 1.90.
+    const pool = Array.from({ length: 20 }, (_, i) => [scored(`s${i}`, 1.3 + (i % 3) / 10, 80, undefined, 8 + (i % 7)), scored(`w${i}`, 1.9, 65, undefined, 8 + (i % 7))]).flat();
+    const tickets = generateWeek(pool, 75);
+    const byTier = new Map(tickets.map((t) => [t.tier, t]));
+    expect([...byTier.keys()]).toEqual([...WEEK_TIERS, ...WEEK_BIG_TIERS]);
+    for (const tier of WEEK_TIERS) expect(byTier.get(tier)!.legs.every((l) => l.confidence! >= 75)).toBe(true);
+    expect(byTier.get(2000)!.legs.some((l) => l.confidence! < 75)).toBe(true); // 1.50¹⁴ ≈ 292: out of reach of the solid legs alone
+    expect(tickets.every((t) => t.legs.length <= WEEK_MAX_LEGS && !t.featured)).toBe(true);
   });
 });

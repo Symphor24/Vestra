@@ -2,9 +2,11 @@ import type { PGlite } from "@electric-sql/pglite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { analyzeMatches } from "../../scripts/lib/analyze";
 import type { AfOdds } from "../../scripts/lib/api-football";
-import { generateCombos } from "../../scripts/lib/combos";
+import { generateCombos, insertDay } from "../../scripts/lib/combos";
+import { loadSelections } from "../../scripts/lib/selections";
+import { parseTickets } from "../../src/lib/supabase/parse";
 import { ingestMarkets } from "../../scripts/lib/markets-ingest";
-import { TIERS } from "../../src/lib/combos/tiers";
+import { generateDay, TIERS } from "../../src/lib/combos/tiers";
 import { afOdds, fakeAf } from "./af-fixtures";
 import { loadMatches } from "../../scripts/lib/matches";
 import type { OddsEvent } from "../../scripts/lib/odds-api";
@@ -110,6 +112,16 @@ describe("combos", () => {
     const before = await ticketRows();
     expect(await generateCombos(db, new Date("2026-10-25T16:00:00Z"))).toEqual({ day: "2026-10-26", created: 0, skipped: "already-generated" });
     expect(await ticketRows()).toEqual(before);
+  });
+
+  it("keeps the week's tickets apart: same day and tier as the day's, neither blocks the other", async () => {
+    const week = generateDay(await loadSelections(db, "2026-10-26")).map((t) => ({ ...t, featured: false }));
+    expect(await insertDay(db, week, "2026-10-26", GENERATE_AT, undefined, "week")).toBe(week.length);
+    const r = await generateCombos(db, GENERATE_AT);
+    expect(r).toMatchObject({ skipped: null, created: week.length });
+    const tickets = parseTickets((await db.query<{ j: unknown }>("select public.ui_tickets($1) as j", [GENERATE_AT.toISOString()])).rows[0].j);
+    expect(tickets.filter((t) => t.kind === "week").map((t) => t.tier).sort()).toEqual(tickets.filter((t) => t.kind === "day").map((t) => t.tier).sort());
+    expect((await db.query("select title from public.tickets where kind = 'week' limit 1")).rows).toEqual([{ title: expect.stringMatching(/^Combiné de la semaine ~/) }]);
   });
 
   it("does nothing before 13:00 UTC", async () => {

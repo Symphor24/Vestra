@@ -5,21 +5,24 @@ import { Layers } from "lucide-react";
 import type { DisplayTicket } from "@/lib/data";
 import { ageHours, STALE_AFTER_HOURS } from "@/lib/odds/calc";
 import { tierLabel } from "@/lib/formatting";
-import { isPoker, TIERS, type Tier } from "@/lib/combos/tiers";
+import { TIERS, type Tier } from "@/lib/combos/tiers";
+import { familyOf, type TicketFamily } from "@/lib/combos/display";
 import { EmptyState, SectionTitle } from "@/components/ui/bits";
 import { TicketCard } from "./ticket-card";
 
 type Tab = "pending" | "won" | "lost";
 const TABS: [Tab, string][] = [["pending", "En cours"], ["won", "Validés"], ["lost", "Perdus"]];
 const EMPTY: Record<Tab, string> = { pending: "en cours", won: "validé", lost: "perdu" };
+const FAMILIES: [TicketFamily, string][] = [["day", "Combinés"], ["week", "De la semaine"], ["poker", "Coups de poker"]];
 
 // Annulé tickets sit with the lost ones.
 const tabOf = (t: DisplayTicket): Tab => (t.status === "pending" ? "pending" : t.status === "won" ? "won" : "lost");
 const newestFirst = (a: DisplayTicket, b: DisplayTicket) => (b.matchDay ?? "").localeCompare(a.matchDay ?? "") || a.tier - b.tier;
 
 // matchDay is a UTC date: formatted in UTC so server and browser agree.
-const dayLabel = (d: string | null, today: string) =>
-  d === null ? "Sans date" : d === today ? "Aujourd’hui" : new Date(`${d}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).replace(/ 1 /, " 1er ");
+const dayLabel = (d: string | null, today: string, week: boolean) =>
+  week && d ? `Semaine du ${new Date(`${d}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).replace(/ 1 /, " 1er ")}`
+  : d === null ? "Sans date" : d === today ? "Aujourd’hui" : new Date(`${d}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).replace(/ 1 /, " 1er ");
 
 function Chip({ on, children, onClick }: { on: boolean; children: React.ReactNode; onClick: () => void }) {
   return (
@@ -38,10 +41,12 @@ function Chip({ on, children, onClick }: { on: boolean; children: React.ReactNod
 
 /** `day` is the day whose featured tickets start open at the top of the list. */
 export function TicketsBrowser({ tickets: all, now, day }: { tickets: DisplayTicket[]; now: string; day: string }) {
-  const [poker, setPoker] = useState(false);
-  const tickets = all.filter((t) => isPoker(t.tier) === poker);
-  const pokerCount = all.filter((t) => isPoker(t.tier)).length;
-  const [tab, setTab] = useState<Tab>(all.some((t) => !isPoker(t.tier) && tabOf(t) === "pending") ? "pending" : "won");
+  const [family, setFamily] = useState<TicketFamily>("day");
+  const tickets = all.filter((t) => familyOf(t) === family);
+  const count = (f: TicketFamily) => all.filter((t) => familyOf(t) === f).length;
+  const families = FAMILIES.filter(([f]) => f === "day" || count(f) > 0);
+  const firstTab = (f: TicketFamily): Tab => (all.some((t) => familyOf(t) === f && tabOf(t) === "pending") ? "pending" : "won");
+  const [tab, setTab] = useState<Tab>(firstTab("day"));
   const [tier, setTier] = useState<Tier | null>(null);
   const nowD = new Date(now);
 
@@ -53,31 +58,38 @@ export function TicketsBrowser({ tickets: all, now, day }: { tickets: DisplayTic
 
   return (
     <>
-      {pokerCount > 0 && (
+      {families.length > 1 && (
         <div className="mt-8 flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Type de combinés">
-          {([[false, "Combinés", all.length - pokerCount], [true, "Coups de poker", pokerCount]] as const).map(([k, label, n]) => (
+          {families.map(([f, label]) => (
             <Chip
-              key={label}
-              on={poker === k}
+              key={f}
+              on={family === f}
               onClick={() => {
-                setPoker(k);
+                setFamily(f);
                 setTier(null);
-                setTab(all.some((t) => isPoker(t.tier) === k && tabOf(t) === "pending") ? "pending" : "won");
+                setTab(firstTab(f));
               }}
             >
-              {label} ({n})
+              {label} ({count(f)})
             </Chip>
           ))}
         </div>
       )}
-      {poker && (
+      {family === "week" && (
+        <p className="mt-3 rounded-card border border-line bg-surface p-4 text-sm leading-relaxed text-muted">
+          <strong className="text-text">Combinés de la semaine</strong> : générés le lundi pour les 7 jours suivants, de ~10 à ~2 000, 14 matchs au plus,
+          une seule fois chaque équipe. Jusqu’à ~100, seules les sélections notées 75/100 ou plus y entrent ; ~500 et ~2 000 descendent à 60/100.
+          Le résultat n’est connu qu’au dernier match.
+        </p>
+      )}
+      {family === "poker" && (
         <p className="mt-3 rounded-card border border-line bg-surface p-4 text-sm leading-relaxed text-muted">
           <strong className="text-text">Coups de poker</strong> : très grosses cotes (~1 000 à ~20 000), 10 sélections au plus, toutes à 4,00 ou moins, choisies pour
           maximiser la chance de passer. Corners, cartons, hors-jeu, tirs cadrés et buteurs n’y entrent que si les derniers matchs des
           équipes (ou du joueur) leur ont donné raison plus souvent que la cote ne le dit. Environ 1 chance sur 1 000 : à jouer petit, pour le cas où.
         </p>
       )}
-      <div className={`${pokerCount > 0 ? "mt-4" : "mt-8"} flex gap-2 overflow-x-auto pb-1`} role="group" aria-label="Statut des combinés">
+      <div className={`${families.length > 1 ? "mt-4" : "mt-8"} flex gap-2 overflow-x-auto pb-1`} role="group" aria-label="Statut des combinés">
         {TABS.map(([k, label]) => (
           <Chip
             key={k}
@@ -113,7 +125,7 @@ export function TicketsBrowser({ tickets: all, now, day }: { tickets: DisplayTic
             list.length > 0 && (
               <section key={d} className="mt-8">
                 <SectionTitle>
-                  <span className="inline-block first-letter:uppercase">{dayLabel(d, now.slice(0, 10))}</span>
+                  <span className="inline-block first-letter:uppercase">{dayLabel(d, now.slice(0, 10), family === "week")}</span>
                 </SectionTitle>
                 <div className="space-y-2">
                   {list.map((t) => (

@@ -85,7 +85,9 @@ export interface Ticket {
   probability: number | null;
   featured: boolean;
   result: LegResult | null;
+  /** The day the ticket's matches start; a "week" ticket spans the next 7 days. */
   matchDay: string | null;
+  kind: "day" | "week";
   generatedAt: string;
   methodologyVersion: string;
 }

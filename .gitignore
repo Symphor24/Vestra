@@ -53,3 +53,4 @@ supabase/.temp/
 
 # football-data.co.uk history (npm run history)
 /data/history/
+/scripts/.tmp/

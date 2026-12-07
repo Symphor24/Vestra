@@ -3,7 +3,7 @@ import type { MarketKey } from "./markets.ts";
 import type { SpecialMarket, SpecialPick } from "../specials/markets.ts";
 
 /** Every tier a ticket was ever generated for: older days still show theirs. */
-export const TIERS = [2, 5, 10, 20, 50, 100, 500, 1000, 5000, 20000] as const;
+export const TIERS = [2, 5, 10, 20, 50, 100, 500, 1000, 2000, 5000, 20000] as const;
 export type Tier = (typeof TIERS)[number];
 /** Tiers generated today: short tickets win far more often (no 6+ leg ticket ever came in, 2026-11/12). */
 export const GENERATED_TIERS: readonly Tier[] = [2, 5, 10];
@@ -268,3 +268,39 @@ export const POKER_MAX_LEGS = 10;
  */
 export const generatePokerDay = (selections: PokerSelection[]) =>
   generateTiers(selections, POKER_TIERS, { maxLegs: POKER_MAX_LEGS, score: (s) => s.probability });
+
+/**
+ * "Combinés de la semaine": matches of the next WEEK_DAYS days. The solid legs (as the day's tickets) build
+ * the first tiers; the big ones are out of their reach in 14 legs, so they also take legs from WEEK_BIG_MIN_CONFIDENCE.
+ */
+export const WEEK_TIERS: readonly Tier[] = [10, 50, 100];
+export const WEEK_BIG_TIERS: readonly Tier[] = [500, 2000];
+export const WEEK_BIG_MIN_CONFIDENCE = 60;
+export const WEEK_DAYS = 7;
+export const WEEK_MAX_LEGS = 14;
+/**
+ * Each team's best match only (by its best leg), the others dropped. Over a week many teams play twice, and
+ * every such pair doubles the search's state space (see contestedBit): this keeps it to one day's size.
+ */
+export function oneMatchPerTeam<S extends Selection<string>>(selections: S[], score: (s: S) => number): S[] {
+  const best = new Map<string, number>();
+  for (const s of selections) best.set(s.matchId, Math.max(best.get(s.matchId) ?? 0, score(s)));
+  const teams = new Set<string>();
+  const kept = new Set<string>();
+  const order = [...best].sort((a, b) => b[1] - a[1] || cmp(a[0], b[0]));
+  for (const [matchId] of order) {
+    const ids = selections.find((s) => s.matchId === matchId)!.teamIds;
+    if (ids.some((t) => teams.has(t))) continue;
+    ids.forEach((t) => teams.add(t));
+    kept.add(matchId);
+  }
+  return selections.filter((s) => kept.has(s.matchId));
+}
+
+/** `selections` are scored (confidence set); never featured: the featured tickets are the day's. */
+export function generateWeek(selections: Selection[], minConfidence: number): TierTicket[] {
+  const opts = { maxLegs: WEEK_MAX_LEGS, score: legScore };
+  const from = (min: number) => oneMatchPerTeam(selections.filter((s) => (s.confidence ?? 0) >= min), legScore);
+  return [...generateTiers(from(minConfidence), WEEK_TIERS, opts), ...generateTiers(from(WEEK_BIG_MIN_CONFIDENCE), WEEK_BIG_TIERS, opts)]
+    .map((t) => ({ ...t, featured: false }));
+}

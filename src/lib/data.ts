@@ -54,6 +54,7 @@ function demoTickets(matches: Match[], now: Date): Ticket[] {
     featured: t.featured,
     result: null,
     matchDay: now.toISOString().slice(0, 10),
+    kind: "day" as const,
     generatedAt: now.toISOString(),
     methodologyVersion: METHODOLOGY_VERSION,
   }));

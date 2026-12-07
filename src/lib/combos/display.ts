@@ -2,8 +2,14 @@ import type { LiveMatch, LiveState } from "../live.ts";
 import { settleLeg, ticketStatus, type LegResult, type MatchState } from "./settle.ts";
 import type { Ticket } from "../types.ts";
 import { MARKET_PICKS, type MarketKey } from "./markets.ts";
+import { isPoker } from "./tiers.ts";
 
 const isMarketKey = (m: string): m is MarketKey => m in MARKET_PICKS;
+
+/** The three families of tickets, each under its own tab and name. */
+export type TicketFamily = "day" | "week" | "poker";
+export const familyOf = (t: Pick<Ticket, "kind" | "tier">): TicketFamily => (t.kind === "week" ? "week" : isPoker(t.tier) ? "poker" : "day");
+export const FAMILY_NAME: Record<TicketFamily, string> = { day: "Combiné", week: "Combiné de la semaine", poker: "Coup de poker" };
 
 const LIVE_STATE: Record<LiveState, MatchState> = { live: "live", paused: "live", finished: "finished", off: "scheduled", scheduled: "scheduled" };
 // Only a postponed or cancelled match voids a leg; SUSPENDED or unknown statuses stay pending.

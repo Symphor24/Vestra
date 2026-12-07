@@ -8,7 +8,7 @@ const leg = (footballDataId: string, market: Ticket["legs"][number]["market"], o
   result, kickoffAt: "", footballDataId, matchState: "scheduled" as const, homeScore: null, awayScore: null,
 });
 const ticket = (legs: Ticket["legs"], result: Ticket["result"] = null): Ticket => ({
-  id: "t", tier: 5, legs, totalOdds: 4, probability: 0.2, featured: false, result, matchDay: null, generatedAt: "", methodologyVersion: "2",
+  id: "t", tier: 5, legs, totalOdds: 4, probability: 0.2, featured: false, result, matchDay: null, kind: "day", generatedAt: "", methodologyVersion: "2",
 });
 const live = (id: string, state: LiveMatch["state"], h: number, a: number, status = ""): LiveMatch => ({
   id, league: "PL", kickoffAt: "", state, status, updatedAt: "", home: { id: 1, name: "H", crest: null, score: h }, away: { id: 2, name: "A", crest: null, score: a }, popular: false,

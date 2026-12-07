@@ -20,7 +20,7 @@ export default function CombosPage() {
         <div>
           <h1 className="text-[28px] font-semibold tracking-[-0.03em]">Combinés</h1>
           <p className="mt-1 max-w-prose text-sm text-muted">
-            Les combinés de demain sont générés chaque jour vers 13 h UTC, par paliers de cote ~2, ~5 et ~10, avec 5 sélections au plus, et à part, des coups de poker de ~1 000 à ~20 000. La probabilité affichée est celle du marché, si les matchs étaient indépendants.
+            Les combinés de demain sont générés chaque jour vers 13 h UTC, par paliers de cote ~2, ~5 et ~10, avec 5 sélections au plus. À part : chaque lundi, des combinés de la semaine (~10 à ~2 000, 14 matchs au plus sur 7 jours), et chaque jour des coups de poker de ~1 000 à ~20 000. La probabilité affichée est celle du marché, si les matchs étaient indépendants.
           </p>
         </div>
         <Link href="/combos/builder" className={`${btn.base} ${btn.primary}`}>

@@ -26,7 +26,7 @@ const isClassic = (m: string): m is MarketKey => m in MARKET_PICKS;
  */
 export async function generatePoker(db: Db, day: string, now: Date, pool: PokerSelection[]): Promise<PokerResult> {
   const out: PokerResult = { created: 0, skipped: null, candidates: pool.length };
-  const existing = await db.query("select 1 from public.tickets where match_day = $1::date and category = any($2::text[]) limit 1", [day, POKER_TIERS.map(String)]);
+  const existing = await db.query("select 1 from public.tickets where match_day = $1::date and kind = 'day' and category = any($2::text[]) limit 1", [day, POKER_TIERS.map(String)]);
   if (existing.rows.length) return { ...out, skipped: "already-generated" };
   const tickets = generatePokerDay(pool.filter((l) => l.odds <= POKER_MAX_LEG_ODDS));
   if (!tickets.length) return out;

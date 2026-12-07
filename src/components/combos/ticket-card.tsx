@@ -6,9 +6,8 @@ import { BookmarkPlus, ChevronDown, Copy, SlidersHorizontal } from "lucide-react
 import { ticketText } from "@/lib/combos/slip";
 import { fmtOdds, fmtPct, fmtTotal, tierLabel } from "@/lib/formatting";
 import { ticketLegs, toast, useFavorites, useSlip } from "@/lib/store";
-import { minConfidence, type TicketStatus } from "@/lib/combos/display";
+import { FAMILY_NAME, familyOf, minConfidence, type TicketStatus } from "@/lib/combos/display";
 import { MIN_CONFIDENCE } from "@/lib/combos/confidence";
-import { isPoker } from "@/lib/combos/tiers";
 import type { LegResult } from "@/lib/combos/settle";
 import type { Ticket } from "@/lib/types";
 import { btn } from "@/components/ui/bits";
@@ -63,8 +62,8 @@ export function TicketCard({ ticket, stale, now, collapsible = false, startExpan
   const showFreshness = status === "pending" && ticket.legs.every((l) => l.kickoffAt > now);
   const adjustable = ticket.legs.every((l) => l.market === "h2h");
   const lowest = minConfidence(ticket.legs);
-  const poker = isPoker(ticket.tier);
-  const kind = poker ? "Coup de poker" : "Combiné";
+  const poker = familyOf(ticket) === "poker";
+  const kind = FAMILY_NAME[familyOf(ticket)];
 
   if (collapsed) {
     return (

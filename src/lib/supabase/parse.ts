@@ -59,6 +59,8 @@ const TicketRow = z.object({
   featured: z.boolean(),
   result,
   matchDay: z.string().nullable(),
+  // Default: the app may deploy before the migration that adds it.
+  kind: z.enum(["day", "week"]).default("day"),
   generatedAt: ts,
   methodologyVersion: z.string(),
   legs: z
