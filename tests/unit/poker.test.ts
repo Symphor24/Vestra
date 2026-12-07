@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classicPokerLegs, POKER_MAX_RESULT_ODDS, POKER_MIN_CONFIDENCE } from "../../scripts/lib/poker";
+import { classicPokerLegs, POKER_MIN_CONFIDENCE } from "../../scripts/lib/poker";
 import { confirms } from "../../scripts/lib/specials";
 import { generatePokerDay, POKER_MAX_LEGS, POKER_TIERS, type PokerSelection, type Selection } from "../../src/lib/combos/tiers";
 
@@ -36,11 +36,9 @@ describe("classicPokerLegs", () => {
   const s = (market: Selection["market"], odds: number, confidence: number): Selection =>
     leg("x", odds, 1 / odds, { market, confidence }) as Selection;
 
-  it("keeps legs from the poker score up, without long-shot results", () => {
+  it("keeps legs from the poker score up", () => {
     expect(classicPokerLegs([s("totals_3.5", 5, POKER_MIN_CONFIDENCE)])).toHaveLength(1);
     expect(classicPokerLegs([s("totals_3.5", 5, POKER_MIN_CONFIDENCE - 1)])).toHaveLength(0);
-    expect(classicPokerLegs([s("h2h", POKER_MAX_RESULT_ODDS, 80)])).toHaveLength(1);
-    expect(classicPokerLegs([s("h2h", POKER_MAX_RESULT_ODDS + 0.5, 80), s("double_chance", 4.5, 80)])).toHaveLength(0);
   });
 });
 

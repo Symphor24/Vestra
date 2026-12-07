@@ -108,10 +108,17 @@ describe("special markets", () => {
 });
 
 describe("poker tickets", () => {
+  // Five more matches tomorrow: poker legs are 4.00 at most, so a ~1 000 ticket needs five of them.
+  const EXTRA = [601, 602, 603, 604, 605];
+  beforeEach(async () => {
+    const list = EXTRA.map((id, i) => afFixture(id, `${DAY}T15:00:00Z`, `Home ${i}`, `Away ${i}`, 4000 + 2 * i, 4001 + 2 * i, 88));
+    await ingestMarkets(db, fakeAf({ fixtureList: list, odds }).af, NOW);
+  });
+  const others = () => Promise.all([504, ...EXTRA].map(matchOf));
   const matchOf = async (fixture: number) =>
     (await db.query<{ id: string; h: string; a: string }>("select id::text as id, home_team_id::text as h, away_team_id::text as a from matches where api_football_id = $1", [fixture])).rows[0];
   const leg = (m: { id: string; h: string; a: string }, extra: Partial<PokerSelection>): PokerSelection => ({
-    matchId: m.id, teamIds: [m.h, m.a], kickoffAt: `${DAY}T12:30:00Z`, market: "totals_3.5", pick: "over", odds: 30, probability: 0.03,
+    matchId: m.id, teamIds: [m.h, m.a], kickoffAt: `${DAY}T12:30:00Z`, market: "totals_3.5", pick: "over", odds: 4, probability: 0.95 / 4,
     observedAt: NOW.toISOString(), dropped: false, label: "leg", matchLabel: "match", ...extra,
   });
   const corners = (line: number, odds: number): Partial<PokerSelection> => ({
@@ -120,27 +127,30 @@ describe("poker tickets", () => {
   });
 
   it("stores a special leg unpublished, shows its label, and settles it from its special selection", async () => {
-    const [a, b] = [await matchOf(501), await matchOf(504)];
-    // 30 × 30 = 900: the ~1 000 tier, one special and one classic leg.
-    const r = await generatePoker(db, DAY, NOW, [leg(a, corners(9.5, 30)), leg(b, {})]);
+    const a = await matchOf(501);
+    // 3.90 × 4⁴ ≈ 998: the ~1 000 tier, the special leg (best chance per price) and four classic ones.
+    // A long shot is never used, however well its history backs it.
+    const pool = [leg(a, corners(9.5, 3.9)), ...(await others()).map((m) => leg(m, {})), leg(a, { ...corners(13.5, 30), probability: 0.9 })];
+    const r = await generatePoker(db, DAY, NOW, pool);
     expect(r).toMatchObject({ created: 1, skipped: null });
-    expect((await generatePoker(db, DAY, NOW, [leg(a, corners(9.5, 30)), leg(b, {})])).skipped).toBe("already-generated");
+    expect((await generatePoker(db, DAY, NOW, pool)).skipped).toBe("already-generated");
 
     const sp = (await db.query<{ id: string; published: boolean }>("select id::text as id, published from special_selections")).rows;
     expect(sp).toEqual([{ id: expect.any(String), published: false }]);
     const legs = (await db.query<{ market_key: string; special: string | null }>(
       "select market_key, special_selection_id::text as special from ticket_selections order by position")).rows;
-    expect(legs).toEqual([{ market_key: "corners", special: sp[0].id }, { market_key: "totals_3.5", special: null }]);
+    expect(legs).toHaveLength(5);
+    expect(legs.filter((l) => l.special)).toEqual([{ market_key: "corners", special: sp[0].id }]);
 
     // Hidden from the specials page, labelled on the ticket.
     expect(parseSpecials((await db.query<{ j: unknown }>("select public.ui_specials($1) as j", [NOW.toISOString()])).rows[0].j)).toEqual([]);
     const [ticket] = parseTickets((await db.query<{ j: unknown }>("select public.ui_tickets($1) as j", [NOW.toISOString()])).rows[0].j);
     expect(ticket).toMatchObject({ tier: 1000 });
-    expect(ticket.legs[0].label).toBe("Plus de 9,5 corners");
+    expect(ticket.legs.find((l) => l.market === "corners")!.label).toBe("Plus de 9,5 corners");
 
-    // The special leg waits for its statistics; the classic one settles from the score.
-    await db.query("update matches set status = 'finished', home_score = 3, away_score = 2 where id = any($1::bigint[])", [[a.id, b.id]]);
-    expect(await settleTickets(db, NOW)).toEqual({ legs: 1, tickets: 0 });
+    // The special leg waits for its statistics; the classic ones settle from the score.
+    await db.query("update matches set status = 'finished', home_score = 3, away_score = 2");
+    expect(await settleTickets(db, NOW)).toEqual({ legs: 4, tickets: 0 });
     await db.query("update special_selections set result = 'won'");
     expect(await settleTickets(db, NOW)).toEqual({ legs: 1, tickets: 1 });
     expect((await db.query("select result from tickets")).rows).toEqual([{ result: "won" }]);
@@ -154,7 +164,8 @@ describe("poker tickets", () => {
     // Confirmed by the history: over 8.5 (published too), under 11.5, the striker; over 11.5 is not (11 expected).
     expect(pool.map((l) => l.label).sort()).toEqual(["Buteur : Bruno Striker", "Moins de 11,5 corners", "Plus de 8,5 corners"]);
     const over = pool.find((l) => l.label === "Plus de 8,5 corners")!;
-    expect((await generatePoker(db, DAY, NOW, [over, leg(await matchOf(504), { odds: 600 })])).created).toBe(1); // 1.60 × 600 = 960
+    // 1.60 × 3.60⁵ ≈ 967, impossible without the corners leg.
+    expect((await generatePoker(db, DAY, NOW, [over, ...(await others()).slice(0, 5).map((m) => leg(m, { odds: 3.6, probability: 0.95 / 3.6 }))])).created).toBe(1);
     const rows = (await db.query<{ published: boolean; linked: number }>(
       `select sp.published, (select count(*)::int from ticket_selections s where s.special_selection_id = sp.id) as linked
        from special_selections sp where sp.market = 'corners'`)).rows;

@@ -6,17 +6,15 @@ import type { Db } from "./db.ts";
 /** A classic leg enters a poker ticket from this score up (special legs need the statistics to confirm them). */
 export const POKER_MIN_CONFIDENCE = 60;
 /**
- * Above this price a 1X2 or double-chance leg is left out: outsiders win even less often than their
- * closing odds say (backtest 2023–2026, 3 900 bets at 4+: −23 %), so they would flatter the search.
+ * No poker leg above this price: the big total comes from many plausible legs (a regular scorer at 2.50,
+ * not one at 13.00 whose history barely beats an 8 % price). Long shots also win less often than their
+ * closing odds say (backtest 2023–2026, 3 900 results at 4+: −23 %).
  */
-export const POKER_MAX_RESULT_ODDS = 4;
+export const POKER_MAX_LEG_ODDS = 4;
 
 /** The day's scored classic selections that may enter a poker ticket. */
-export function classicPokerLegs(selections: Selection[]): PokerSelection[] {
-  return selections.filter(
-    (s) => (s.confidence ?? 0) >= POKER_MIN_CONFIDENCE && !((s.market === "h2h" || s.market === "double_chance") && s.odds > POKER_MAX_RESULT_ODDS),
-  );
-}
+export const classicPokerLegs = (selections: Selection[]): PokerSelection[] =>
+  selections.filter((s) => (s.confidence ?? 0) >= POKER_MIN_CONFIDENCE);
 
 export interface PokerResult { created: number; skipped: "already-generated" | null; candidates: number }
 
@@ -30,7 +28,7 @@ export async function generatePoker(db: Db, day: string, now: Date, pool: PokerS
   const out: PokerResult = { created: 0, skipped: null, candidates: pool.length };
   const existing = await db.query("select 1 from public.tickets where match_day = $1::date and category = any($2::text[]) limit 1", [day, POKER_TIERS.map(String)]);
   if (existing.rows.length) return { ...out, skipped: "already-generated" };
-  const tickets = generatePokerDay(pool);
+  const tickets = generatePokerDay(pool.filter((l) => l.odds <= POKER_MAX_LEG_ODDS));
   if (!tickets.length) return out;
 
   const specials = [...new Set(tickets.flatMap((t) => t.legs).filter((l) => l.special))];

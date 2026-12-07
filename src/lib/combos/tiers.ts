@@ -259,7 +259,7 @@ export const generateDay = (selections: Selection[]) => generateTiers(selections
 export const POKER_TIERS: readonly Tier[] = [1000, 5000, 20000];
 export const isPoker = (t: Tier) => t >= POKER_TIERS[0];
 /** Each leg the bookmaker's margin shrinks the chance, so a long shot is reached with few legs. */
-export const POKER_MAX_LEGS = 6;
+export const POKER_MAX_LEGS = 10;
 
 /**
  * The best chance of reaching each poker tier: P(ticket) = Π probability = (Π probability × odds) / total odds,

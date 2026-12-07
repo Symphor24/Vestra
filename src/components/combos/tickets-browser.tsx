@@ -72,7 +72,7 @@ export function TicketsBrowser({ tickets: all, now, day }: { tickets: DisplayTic
       )}
       {poker && (
         <p className="mt-3 rounded-card border border-line bg-surface p-4 text-sm leading-relaxed text-muted">
-          <strong className="text-text">Coups de poker</strong> : très grosses cotes (~1 000 à ~20 000), 6 sélections au plus, choisies pour
+          <strong className="text-text">Coups de poker</strong> : très grosses cotes (~1 000 à ~20 000), 10 sélections au plus, toutes à 4,00 ou moins, choisies pour
           maximiser la chance de passer. Corners, cartons, hors-jeu, tirs cadrés et buteurs n’y entrent que si les derniers matchs des
           équipes (ou du joueur) leur ont donné raison plus souvent que la cote ne le dit. Environ 1 chance sur 1 000 : à jouer petit, pour le cas où.
         </p>
