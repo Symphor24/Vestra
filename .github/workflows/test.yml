@@ -1,0 +1,27 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm test
+        env:
+          # tests/integration/real-db.test.ts: production driver on the real database, always rolled back.
+          # Only for code already on main (which pipeline.yml runs with the same secret anyway): a PR branch could exfiltrate it.
+          DATABASE_URL: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.DATABASE_URL || '' }}
