@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MarketKey } from "@/lib/combos/markets";
-import { buildTier, generateDay, MAX_LEGS, tierBand, TIERS, type Selection, type Tier } from "@/lib/combos/tiers";
+import { buildTier, GENERATED_TIERS, generateDay, MAX_LEGS, MAX_USES, tierBand, TIERS, type Selection, type Tier } from "@/lib/combos/tiers";
 
 function sel(
   matchId: string,
@@ -77,6 +77,7 @@ function bruteForce(selections: Selection[], tier: Tier): number | null {
       return;
     }
     walk(i + 1, legs);
+    if (legs.length >= MAX_LEGS) return;
     for (const s of byMatch[i]) {
       if (legs.some((l) => l.teamIds.some((t) => s.teamIds.includes(t)))) continue;
       walk(i + 1, [...legs, s]);
@@ -148,21 +149,29 @@ describe("tier generator", () => {
     expect(buildTier(s, 5)!.map((l) => l.matchId)).toEqual(["a", "b"]);
   });
 
-  it("reaches big tiers with many solid legs rather than a few long shots", () => {
-    // Fair-ish markets (6 % margin): per match a 2.00 pick and a 9.50 outsider.
-    const s = Array.from({ length: 14 }, (_, i) => [
-      sel(`m${String(i).padStart(2, "0")}`, "double_chance", "1X", 2, 1 / 2 / 1.06),
-      sel(`m${String(i).padStart(2, "0")}`, "h2h", "away", 9.5, 1 / 9.5 / 1.06),
-    ]).flat();
-    const legs = buildTier(s, 1000)!;
-    expect(legs.length).toBe(10); // 2^10 = 1024, where four 9.50 legs (8 145) or three (857) were as close
-    expect(legs.every((l) => l.odds === 2)).toBe(true);
+  it("never exceeds the leg cap, even when more short legs would reach the band", () => {
+    const s = Array.from({ length: 20 }, (_, i) => sel(`m${String(i).padStart(2, "0")}`, "h2h", "home", 1.5, 0.63));
+    expect(buildTier(s, 10)).toBeNull(); // 1.5^5 ≈ 7.6: six legs would be needed
+    expect(buildTier(s, 5)!.length).toBeLessThanOrEqual(MAX_LEGS);
   });
 
-  it("never exceeds the leg cap", () => {
-    const s = Array.from({ length: 20 }, (_, i) => sel(`m${String(i).padStart(2, "0")}`, "h2h", "home", 1.5, 0.63));
-    expect(buildTier(s, 5000)).toBeNull(); // 1.5^15 ≈ 438: 21 legs would be needed
-    expect(buildTier(s, 500)!.length).toBeLessThanOrEqual(MAX_LEGS);
+  it("generates the small tiers only, and spreads selections over the tickets", () => {
+    const tickets = generateDay(day);
+    expect(tickets.every((t) => GENERATED_TIERS.includes(t.tier))).toBe(true);
+    const uses = new Map<string, number>();
+    for (const l of tickets.flatMap((t) => t.legs)) uses.set(`${l.matchId}|${l.market}|${l.pick}`, (uses.get(`${l.matchId}|${l.market}|${l.pick}`) ?? 0) + 1);
+    expect(Math.max(...uses.values())).toBeLessThanOrEqual(MAX_USES);
+  });
+
+  it("gives a later tier other legs once the best ones are used twice", () => {
+    // Two outstanding legs (a, b) and ordinary ones. ~2 = a·b (1.96) and ~5 = a·b·c·d (5.02) both take them;
+    // ~10 would otherwise be a + four 1.60 (9.17), but a is used up: the five ordinary legs (10.5) instead.
+    const s = [sel("a", "h2h", "home", 1.4, 0.8), sel("b", "h2h", "home", 1.4, 0.8),
+      ...["c", "d", "e", "f", "g"].map((m) => sel(m, "h2h", "home", 1.6, 0.58))];
+    const [two, five, ten] = generateDay(s);
+    expect(two.legs.map((l) => l.matchId)).toEqual(["a", "b"]);
+    expect(five.legs.map((l) => l.matchId)).toEqual(["a", "b", "c", "d"]);
+    expect(ten.legs.map((l) => l.matchId)).toEqual(["c", "d", "e", "f", "g"]);
   });
 
   it("is deterministic", () => {
@@ -196,6 +205,6 @@ describe("tier generator", () => {
     // ~600 ms alone, up to ~1 050 ms while the other files run (CPU time inflates under contention):
     // the bound catches a blow-up of the search, not small variations.
     expect((user + system) / 1000).toBeLessThan(2000);
-    expect(tickets.length).toBe(TIERS.length);
+    expect(tickets.length).toBe(GENERATED_TIERS.length);
   });
 });

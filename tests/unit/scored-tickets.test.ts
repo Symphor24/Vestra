@@ -12,23 +12,13 @@ const leg = (i: number, market: Selection["market"], pick: string, odds: number,
 const day = Array.from({ length: 20 }, (_, i) => [leg(i, "totals_1.5", "over", 1.25, 0.78, 85), leg(i, "h2h", "home", 2.1, 0.45, 40)]).flat();
 
 describe("scoredTickets", () => {
-  const tickets = scoredTickets(day);
-  const byTier = new Map(tickets.map((t) => [t.tier, t]));
-
-  it("keeps tiers up to ~100 strict, so it leaves out what solid legs cannot reach", () => {
-    for (const t of tickets.filter((x) => x.tier <= 100)) expect(t.legs.every((l) => l.confidence! >= MIN_CONFIDENCE)).toBe(true);
-    expect(byTier.has(20)).toBe(true); // 1.25^14 ≈ 22.7
-    expect(byTier.has(100)).toBe(false); // 1.25^15 ≈ 28 at most
+  it("only uses legs at MIN_CONFIDENCE or above, whatever the tier", () => {
+    for (const t of scoredTickets(day)) expect(t.legs.every((l) => l.confidence! >= MIN_CONFIDENCE)).toBe(true);
   });
 
-  it("always builds the big tiers by lowering the bar, and never features them", () => {
-    for (const tier of [500, 1000, 5000, 20000] as const) expect(byTier.get(tier)?.featured).toBe(false);
-    expect(byTier.get(20000)!.legs.some((l) => l.confidence === 40)).toBe(true);
-  });
-
-  it("leaves out legs below the last step (draws, both teams to score: 0)", () => {
-    const zero = day.map((s) => (s.market === "h2h" ? { ...s, confidence: 0 } : s));
-    expect(scoredTickets(zero).some((t) => t.tier >= 500)).toBe(false);
+  it("leaves out a tier the solid legs cannot reach instead of lowering the bar", () => {
+    // Five 1.25 legs make 3.05 at most: ~2 exists, ~5 and ~10 would need the 40/100 legs.
+    expect(scoredTickets(day).map((t) => t.tier)).toEqual([2]);
   });
 });
 

@@ -56,15 +56,15 @@ describe("API-Football-only competitions", () => {
     const { af, calls } = fake();
     const r = await generateCombos(db, NOW, undefined, af);
     expect(r.created).toBeGreaterThan(0);
-    // Every match that could reach the lowest step of the big tiers is looked at closely.
+    // Every match that could still reach MIN_CONFIDENCE is looked at closely.
     expect(r.shortlisted).toBe(4);
     expect(calls).toMatchObject({ standings: 1, range: 3, injuries: 4, h2h: 4 });
     expect(r.requests).toBe(1 + 3 + 4 * 2);
     const legs = (await db.query<{ external_id: string; rationale: string; market_key: string; tier: string }>(
       "select m.external_id, s.rationale, s.market_key, t.category as tier from ticket_selections s join matches m on m.id = s.match_id join tickets t on t.id = s.ticket_id",
     )).rows;
-    // Up to ~100, solid legs only: the even match (no pick at 75) stays out.
-    const strict = legs.filter((l) => Number(l.tier) <= 100);
+    // Solid legs only: the even match (no pick at 75) stays out.
+    const strict = legs;
     expect(strict.length).toBeGreaterThan(0);
     expect(strict.every((l) => l.external_id !== "af:504" && /Confiance (7[5-9]|[89]\d|100)\/100/.test(l.rationale))).toBe(true);
     expect(legs.some((l) => l.market_key === "btts")).toBe(false);
@@ -87,14 +87,14 @@ describe("API-Football-only competitions", () => {
     await ingestMarkets(db, fake().af, NOW);
     await db.query(
       `insert into tickets (title, category, total_odds, featured, match_day, generated_at, methodology_version)
-       values ('Combiné ~2', '2', 2.01, true, $1, $2, 'old')`,
+       values ('Combiné ~5', '5', 5.01, true, $1, $2, 'old')`,
       [DAY, NOW.toISOString()],
     );
     expect((await generateCombos(db, NOW, undefined, fake().af)).skipped).toBe("already-generated");
     const r = await generateCombos(db, NOW, undefined, fake().af, DAY);
     expect(r.created).toBeGreaterThan(0);
-    const old = (await db.query<{ methodology_version: string; total_odds: string }>("select methodology_version, total_odds::text from tickets where category = '2'")).rows;
-    expect(old).toEqual([{ methodology_version: "old", total_odds: "2.010" }]);
+    const old = (await db.query<{ methodology_version: string; total_odds: string }>("select methodology_version, total_odds::text from tickets where category = '5'")).rows;
+    expect(old).toEqual([{ methodology_version: "old", total_odds: "5.010" }]);
   });
 
   it("keeps out a favourite with too many absentees", async () => {

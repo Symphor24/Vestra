@@ -1,8 +1,13 @@
 // Relative .ts imports: this module is shared with the Node scripts (no path aliases there).
 import type { MarketKey } from "./markets.ts";
 
+/** Every tier a ticket was ever generated for: older days still show theirs. */
 export const TIERS = [2, 5, 10, 20, 50, 100, 500, 1000, 5000, 20000] as const;
 export type Tier = (typeof TIERS)[number];
+/** Tiers generated today: short tickets win far more often (no 6+ leg ticket ever came in, 2026-11/12). */
+export const GENERATED_TIERS: readonly Tier[] = [2, 5, 10];
+/** A selection appears in at most this many of the day's tickets, so one upset cannot sink them all. */
+export const MAX_USES = 2;
 
 export const FEATURE_DROP_BONUS = 0.05;
 export const FEATURE_THIRD_RATIO = 0.8;
@@ -11,8 +16,8 @@ const TIE_RATIO = 0.99; // spec §3: probabilities less than 1 % apart count as 
 // Search granularity: states are grouped by log(total odds) in slots this wide, keeping the best few per slot.
 const SLOT_WIDTH = 0.02;
 const PER_SLOT = 4;
-/** Big tiers are reached by stacking many solid legs rather than a few long shots. */
-export const MAX_LEGS = 15;
+/** Every leg must come in: past five, a ticket almost never does. */
+export const MAX_LEGS = 5;
 /** Legs priced above this are penalised in the search (not in the displayed probability). */
 export const SAFE_MAX_ODDS = 2.2;
 
@@ -144,8 +149,10 @@ function searchTiers(selections: Selection[], tiers: readonly Tier[]): Map<Tier,
     // desc; ties keep the first (canonical) one.
     const tables = new Map<number, State[][]>();
     const offer = (st: State) => {
-      let table = tables.get(st.contested);
-      if (!table) tables.set(st.contested, (table = Array.from({ length: slots }, () => [])));
+      // Leg count is part of the key: a full state (MAX_LEGS) must not push out a shorter one that can still grow.
+      const key = st.contested * (MAX_LEGS + 1) + st.count;
+      let table = tables.get(key);
+      if (!table) tables.set(key, (table = Array.from({ length: slots }, () => [])));
       const cell = table[Math.min(slots - 1, Math.floor(Math.log(st.odds) / SLOT_WIDTH))];
       let i = cell.length;
       while (i > 0 && cell[i - 1].score < st.score) i--;
@@ -191,10 +198,16 @@ export function buildTier(selections: Selection[], tier: Tier): Selection[] | nu
   return searchTiers(selections, [tier]).get(tier) ?? null;
 }
 
+const legKey = (s: Selection) => `${s.matchId}|${s.market}|${s.pick}`;
+
+/** One ticket per generated tier, smallest first; a selection leaves the pool once it is in MAX_USES tickets. */
 export function generateDay(selections: Selection[]): TierTicket[] {
-  const found = searchTiers(selections, TIERS);
+  const uses = new Map<string, number>();
   const tickets: TierTicket[] = [];
-  for (const [tier, legs] of found) {
+  for (const tier of GENERATED_TIERS) {
+    const legs = buildTier(selections.filter((s) => (uses.get(legKey(s)) ?? 0) < MAX_USES), tier);
+    if (!legs) continue;
+    for (const l of legs) uses.set(legKey(l), (uses.get(legKey(l)) ?? 0) + 1);
     tickets.push({
       tier,
       legs,

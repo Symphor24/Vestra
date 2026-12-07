@@ -1,6 +1,6 @@
-import { generateDay, TIERS, type Selection, type TierTicket } from "../../src/lib/combos/tiers.ts";
+import { generateDay, type Selection, type TierTicket } from "../../src/lib/combos/tiers.ts";
 import { METHODOLOGY_VERSION, RULES } from "../../src/lib/combos/generate.ts";
-import { BIG_TIER_STEPS, MIN_CONFIDENCE, STRICT_MAX_TIER } from "../../src/lib/combos/confidence.ts";
+import { MIN_CONFIDENCE } from "../../src/lib/combos/confidence.ts";
 import { toResults, type Result } from "../../src/lib/stats.ts";
 import type { ApiFootball } from "./api-football.ts";
 import type { Db } from "./db.ts";
@@ -51,22 +51,9 @@ export async function generateCombos(db: Db, now: Date, fetchSeason?: FetchFdSea
   return { day, created, skipped: created ? null : "already-generated", statsErrors, ...enrich };
 }
 
-/**
- * Tiers up to STRICT_MAX_TIER only use legs at MIN_CONFIDENCE or above. Each bigger tier takes the first
- * step of BIG_TIER_STEPS that reaches it, so it always exists when the day's legs allow it at all.
- */
+/** Only legs at MIN_CONFIDENCE or above; a tier they cannot reach that day is simply not offered. */
 export function scoredTickets(selections: Selection[]): TierTicket[] {
-  const atLeast = (min: number) => selections.filter((s) => (s.confidence ?? 0) >= min);
-  const tickets = generateDay(atLeast(MIN_CONFIDENCE)).filter((t) => t.tier <= STRICT_MAX_TIER);
-  const missing = new Set(TIERS.filter((t) => t > STRICT_MAX_TIER));
-  for (const min of BIG_TIER_STEPS) {
-    if (!missing.size) break;
-    for (const t of generateDay(atLeast(min))) {
-      if (!missing.delete(t.tier)) continue;
-      tickets.push({ ...t, featured: false }); // featuring is for the small tiers only
-    }
-  }
-  return tickets.sort((a, b) => a.tier - b.tier);
+  return generateDay(selections.filter((s) => (s.confidence ?? 0) >= MIN_CONFIDENCE));
 }
 
 /** One call per enabled league. A failing league is reported, not fatal: the market alone still prices it. */
