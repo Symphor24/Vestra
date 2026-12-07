@@ -50,3 +50,6 @@ references/
 # Agent workspaces (plans in progress)
 .superpowers/
 supabase/.temp/
+
+# football-data.co.uk history (npm run history)
+/data/history/
