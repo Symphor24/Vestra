@@ -1,0 +1,39 @@
+name: Results
+
+# Results only, between the pipeline's runs: evening matches end after the last pipeline run
+# and would otherwise wait until the next morning to settle. Spends no odds credits.
+on:
+  schedule:
+    # UTC. Hourly while matches end (afternoon to late evening), then twice at night: GitHub starts crons late.
+    - cron: "40 15-23 * * *"
+    - cron: "40 1,4 * * *"
+  workflow_dispatch:
+
+# Own group: sharing the pipeline's would let a queued results run cancel a pending pipeline run.
+# Overlapping with the pipeline is harmless: score upserts and settlement are idempotent.
+concurrency:
+  group: results
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DATABASE_URL: ${{ secrets.DATABASE_URL }}
+  FOOTBALL_DATA_API_KEY: ${{ secrets.FOOTBALL_DATA_API_KEY }}
+  API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+  NODE_OPTIONS: --disable-warning=MODULE_TYPELESS_PACKAGE_JSON
+
+jobs:
+  results:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --omit=dev --ignore-scripts
+      - name: Ingest results and settle tickets
+        run: node scripts/ingest-results.ts
