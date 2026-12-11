@@ -299,14 +299,19 @@ export function oneMatchPerTeam<S extends Selection<string>>(selections: S[], sc
   return selections.filter((s) => kept.has(s.matchId));
 }
 
+/** Below this price a special leg is near certain (over 0.5 cards at 1.05): it barely adds to the total but can still sink the ticket. */
+export const SPECIAL_TICKET_MIN_ODDS = 1.2;
+
 /**
  * "Combinés spéciaux": the day's published special selections (corners, cards, scorers…) at every tier,
  * as many matches as the tier needs (still one leg per match), a selection in as many tickets as it fits:
  * a day has ~15 of them, too few to share out. Never featured: the featured tickets are the day's.
  */
-export const generateSpecialTickets = (selections: PokerSelection[]) =>
-  generateTiers(selections, TIERS, { maxLegs: new Set(selections.map((s) => s.matchId)).size, score: legScore, maxUses: Infinity })
+export const generateSpecialTickets = (all: PokerSelection[]) => {
+  const selections = all.filter((s) => s.odds >= SPECIAL_TICKET_MIN_ODDS);
+  return generateTiers(selections, TIERS, { maxLegs: new Set(selections.map((s) => s.matchId)).size, score: legScore, maxUses: Infinity })
     .map((t) => ({ ...t, featured: false }));
+};
 
 /** `selections` are scored (confidence set); never featured: the featured tickets are the day's. */
 export function generateWeek(selections: Selection[], minConfidence: number): TierTicket[] {

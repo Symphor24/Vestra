@@ -92,7 +92,7 @@ export function TicketsBrowser({ tickets: all, now, day }: { tickets: DisplayTic
       {family === "special" && (
         <p className="mt-3 rounded-card border border-line bg-surface p-4 text-sm leading-relaxed text-muted">
           <strong className="text-text">Combinés spéciaux</strong> : uniquement des corners, cartons, hors-jeu, tirs cadrés et buteurs, ceux publiés sur la page
-          marchés spéciaux. Tous les paliers de ~2 à ~20 000, autant de matchs qu’il en faut (un seul pari par match). Les statistiques du
+          marchés spéciaux, sauf celles cotées sous 1,20 (quasi certaines). Tous les paliers de ~2 à ~20 000, autant de matchs qu’il en faut (un seul pari par match). Les statistiques du
           match les règlent, quelques heures après la fin.
         </p>
       )}

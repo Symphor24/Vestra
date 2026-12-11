@@ -43,6 +43,11 @@ describe("generateSpecialTickets", () => {
     for (const t of tickets) expect(new Set(t.legs.map((l) => l.matchId)).size).toBe(t.legs.length);
     expect(tickets.some((t) => t.featured)).toBe(false);
   });
+
+  it("leaves out near-certain legs", () => {
+    const pool = [leg("a", 1.05, 0.93, { confidence: 100 }), leg("b", 1.45, 0.66, { confidence: 80 }), leg("c", 1.3, 0.74, { confidence: 80 })];
+    expect(generateSpecialTickets(pool).flatMap((t) => t.legs.map((l) => l.matchId))).toEqual(["b", "c"]);
+  });
 });
 
 describe("classicPokerLegs", () => {
