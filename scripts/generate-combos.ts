@@ -1,4 +1,5 @@
 // Usage: node scripts/generate-combos.ts — builds tomorrow's tickets and special selections once, from 13:00 UTC; later runs of the same day change nothing.
+// Before 13:00 UTC it catches up today (and on Tuesday the week) when the previous afternoon runs never came.
 // Another day (e.g. today, matches starting within 30 min left out): node scripts/generate-combos.ts --day=2026-12-04
 // Season statistics need FOOTBALL_DATA_API_KEY (optional): 5 calls, once a day. Without it, legs are priced by the market alone.
 // API_FOOTBALL_KEY scores every leg (standings, injuries, head-to-head; ~100 calls) and keeps the solid ones only,

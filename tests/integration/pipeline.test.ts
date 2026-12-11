@@ -4,6 +4,7 @@ import { analyzeMatches } from "../../scripts/lib/analyze";
 import type { AfOdds } from "../../scripts/lib/api-football";
 import { generateCombos, insertDay } from "../../scripts/lib/combos";
 import { loadSelections } from "../../scripts/lib/selections";
+import { generateWeekTickets } from "../../scripts/lib/week";
 import { parseTickets } from "../../src/lib/supabase/parse";
 import { ingestMarkets } from "../../scripts/lib/markets-ingest";
 import { generateDay, TIERS } from "../../src/lib/combos/tiers";
@@ -136,6 +137,17 @@ describe("combos", () => {
     expect(r).toMatchObject({ day: "2026-10-26", skipped: null });
     expect(r.created).toBeGreaterThanOrEqual(1);
     expect((await ticketRows()).every((t) => t.match_day === "2026-10-26")).toBe(true);
+  });
+
+  it("catches up the week on Tuesday morning when Monday's run was missed, starting today", async () => {
+    const tuesday = new Date("2026-10-27T07:15:00Z");
+    // fixtureList: [] keeps the extra days unpriced: only the skip rules are checked here.
+    const { af } = fakeAf({ fixtureList: [] });
+    expect(await generateWeekTickets(db, af, tuesday)).toMatchObject({ day: "2026-10-27", skipped: null });
+    const week = generateDay(await loadSelections(db, "2026-10-26")).map((t) => ({ ...t, featured: false }));
+    await insertDay(db, week, "2026-10-27", tuesday, undefined, "week");
+    expect(await generateWeekTickets(db, af, tuesday)).toMatchObject({ day: "2026-10-28", skipped: "not-monday" });
+    expect(await generateWeekTickets(db, af, new Date("2026-10-28T07:15:00Z"))).toMatchObject({ skipped: "not-monday" });
   });
 
   it("stores probability and featured", async () => {

@@ -29,14 +29,17 @@ const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10);
  * Market prices alone: the season model blend did not help in the backtest.
  */
 export async function generateWeekTickets(db: Db, af: ApiFootball, now: Date, force = false): Promise<WeekResult> {
-  const day = isoDay(now.getTime() + DAY_MS);
-  if (!force && now.getUTCDay() !== WEEK_START_DAY) return { day, created: 0, skipped: "not-monday" };
-  if (!force && now.getUTCHours() < GENERATION_HOUR_UTC) return { day, created: 0, skipped: "before-13h" };
-  if ((await db.query("select 1 from public.tickets where match_day = $1::date and kind = 'week' limit 1", [day])).rows.length)
-    return { day, created: 0, skipped: "already-generated" };
+  const generated = async (d: string) => (await db.query("select 1 from public.tickets where match_day = $1::date and kind = 'week' limit 1", [d])).rows.length > 0;
+  // GitHub can drop Monday's afternoon runs: a week they left without tickets is caught up Tuesday morning, starting today.
+  const catchUp = !force && now.getUTCDay() === (WEEK_START_DAY + 1) % 7 && now.getUTCHours() < GENERATION_HOUR_UTC && !(await generated(isoDay(now.getTime())));
+  const start = now.getTime() - (catchUp ? DAY_MS : 0);
+  const day = isoDay(start + DAY_MS);
+  if (!force && !catchUp && now.getUTCDay() !== WEEK_START_DAY) return { day, created: 0, skipped: "not-monday" };
+  if (!force && !catchUp && now.getUTCHours() < GENERATION_HOUR_UTC) return { day, created: 0, skipped: "before-13h" };
+  if (await generated(day)) return { day, created: 0, skipped: "already-generated" };
 
   const out: WeekResult = { day, created: 0, skipped: null, requests: 0, errors: [] };
-  const days = Array.from({ length: WEEK_DAYS }, (_, i) => isoDay(now.getTime() + (i + 1) * DAY_MS));
+  const days = Array.from({ length: WEEK_DAYS }, (_, i) => isoDay(start + (i + 1) * DAY_MS));
   for (const d of days.slice(1)) {
     const r = await ingestMarkets(db, af, now, undefined, d);
     out.requests! += r.requests;

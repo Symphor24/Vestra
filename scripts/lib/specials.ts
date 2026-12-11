@@ -100,10 +100,16 @@ export interface SpecialsResult {
  * `poker` collects every line and scorer the statistics confirm (see pokerLeg), whatever its score.
  */
 export async function generateSpecials(db: Db, af: ApiFootball, now: Date, budget: number, poker: PokerSelection[] = []): Promise<SpecialsResult> {
-  const day = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
+  const generated = async (d: string) => (await db.query("select 1 from public.special_selections where match_day = $1::date limit 1", [d])).rows.length > 0;
+  let day = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
+  if (now.getUTCHours() < GENERATION_HOUR_UTC) {
+    // Like the combos: a day the afternoon crons left without selections is caught up that morning.
+    const today = now.toISOString().slice(0, 10);
+    if (await generated(today)) return { day, created: 0, skipped: "before-13h", requests: 0, errors: [] };
+    day = today;
+  }
   const out: SpecialsResult = { day, created: 0, skipped: null, requests: 0, errors: [] };
-  if (now.getUTCHours() < GENERATION_HOUR_UTC) return { ...out, skipped: "before-13h" };
-  if ((await db.query("select 1 from public.special_selections where match_day = $1::date limit 1", [day])).rows.length) return { ...out, skipped: "already-generated" };
+  if (await generated(day)) return { ...out, skipped: "already-generated" };
 
   const matches = (
     await db.query<Match>(
