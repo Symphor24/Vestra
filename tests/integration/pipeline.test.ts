@@ -124,9 +124,18 @@ describe("combos", () => {
     expect((await db.query("select title from public.tickets where kind = 'week' limit 1")).rows).toEqual([{ title: expect.stringMatching(/^Combiné de la semaine ~/) }]);
   });
 
-  it("does nothing before 13:00 UTC", async () => {
-    expect(await generateCombos(db, new Date("2026-10-25T08:00:00Z"))).toEqual({ day: "2026-10-26", created: 0, skipped: "before-13h" });
-    expect(await ticketRows()).toEqual([]);
+  it("does nothing before 13:00 UTC once today has its tickets", async () => {
+    await generateCombos(db, GENERATE_AT);
+    const before = await ticketRows();
+    expect(await generateCombos(db, new Date("2026-10-26T08:00:00Z"))).toEqual({ day: "2026-10-27", created: 0, skipped: "before-13h" });
+    expect(await ticketRows()).toEqual(before);
+  });
+
+  it("catches up today in the morning when the afternoon run was missed", async () => {
+    const r = await generateCombos(db, new Date("2026-10-26T08:00:00Z"));
+    expect(r).toMatchObject({ day: "2026-10-26", skipped: null });
+    expect(r.created).toBeGreaterThanOrEqual(1);
+    expect((await ticketRows()).every((t) => t.match_day === "2026-10-26")).toBe(true);
   });
 
   it("stores probability and featured", async () => {

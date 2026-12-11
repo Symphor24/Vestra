@@ -34,8 +34,14 @@ export async function generateCombos(
   /** Receives the day's scored selections (for the poker tickets). */
   scored: Selection[] = [],
 ): Promise<CombosResult> {
-  const day = forDay ?? new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
-  if (!forDay && now.getUTCHours() < GENERATION_HOUR_UTC) return { day, created: 0, skipped: "before-13h" };
+  let day = forDay ?? new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
+  if (!forDay && now.getUTCHours() < GENERATION_HOUR_UTC) {
+    // GitHub starts the afternoon crons hours late or drops them: a day they left without tickets is caught up that morning.
+    const today = now.toISOString().slice(0, 10);
+    const done = await db.query("select 1 from public.tickets where match_day = $1::date and kind = 'day' limit 1", [today]);
+    if (done.rows.length) return { day, created: 0, skipped: "before-13h" };
+    day = today;
+  }
   // A manual run for an explicit day adds the tiers still missing; existing tickets are never touched (on conflict).
   const existing = await db.query("select 1 from public.tickets where match_day = $1::date and kind = 'day' limit 1", [day]);
   if (existing.rows.length && !forDay) return { day, created: 0, skipped: "already-generated" };
