@@ -13,7 +13,7 @@ import { TicketCard } from "./ticket-card";
 type Tab = "pending" | "won" | "lost";
 const TABS: [Tab, string][] = [["pending", "En cours"], ["won", "Validés"], ["lost", "Perdus"]];
 const EMPTY: Record<Tab, string> = { pending: "en cours", won: "validé", lost: "perdu" };
-const FAMILIES: [TicketFamily, string][] = [["day", "Combinés"], ["week", "De la semaine"], ["poker", "Coups de poker"]];
+const FAMILIES: [TicketFamily, string][] = [["day", "Combinés"], ["week", "De la semaine"], ["poker", "Coups de poker"], ["special", "Marchés spéciaux"]];
 
 // Annulé tickets sit with the lost ones.
 const tabOf = (t: DisplayTicket): Tab => (t.status === "pending" ? "pending" : t.status === "won" ? "won" : "lost");
@@ -87,6 +87,13 @@ export function TicketsBrowser({ tickets: all, now, day }: { tickets: DisplayTic
           <strong className="text-text">Coups de poker</strong> : très grosses cotes (~1 000 à ~20 000), 10 sélections au plus, toutes à 4,00 ou moins, choisies pour
           maximiser la chance de passer. Corners, cartons, hors-jeu, tirs cadrés et buteurs n’y entrent que si les derniers matchs des
           équipes (ou du joueur) leur ont donné raison plus souvent que la cote ne le dit. Environ 1 chance sur 1 000 : à jouer petit, pour le cas où.
+        </p>
+      )}
+      {family === "special" && (
+        <p className="mt-3 rounded-card border border-line bg-surface p-4 text-sm leading-relaxed text-muted">
+          <strong className="text-text">Combinés spéciaux</strong> : uniquement des corners, cartons, hors-jeu, tirs cadrés et buteurs, ceux publiés sur la page
+          marchés spéciaux. Tous les paliers de ~2 à ~20 000, autant de matchs qu’il en faut (un seul pari par match). Les statistiques du
+          match les règlent, quelques heures après la fin.
         </p>
       )}
       <div className={`${families.length > 1 ? "mt-4" : "mt-8"} flex gap-2 overflow-x-auto pb-1`} role="group" aria-label="Statut des combinés">

@@ -2,10 +2,11 @@ import { normalizedProbabilities } from "../../src/lib/odds/calc.ts";
 import { HISTORY, lineConfidence, scorerConfidence, SPECIAL_MIN_CONFIDENCE, type Confidence, type PlayerGame, type StatLine } from "../../src/lib/specials/confidence.ts";
 import { specialLabel, type SpecialMarket, type SpecialPick } from "../../src/lib/specials/markets.ts";
 import { RULES } from "../../src/lib/combos/generate.ts";
-import type { PokerSelection } from "../../src/lib/combos/tiers.ts";
+import { generateSpecialTickets, type PokerSelection } from "../../src/lib/combos/tiers.ts";
 import { settleSpecial, type SpecialTotals } from "../../src/lib/specials/settle.ts";
 import { cachedForDay } from "./af-cache.ts";
 import { AfApiError, type AfInjury, type AfOdds, type ApiFootball } from "./api-football.ts";
+import { insertDay } from "./combos.ts";
 import type { Db } from "./db.ts";
 import type { HttpError } from "./http.ts";
 import { teamTokens } from "./results.ts";
@@ -47,7 +48,11 @@ export const confirms = (c: Confidence, marketProbability: number) => c.score > 
 export const SCORER_FAIR_SHARE = 0.8;
 
 function pokerLeg(c: Candidate, marketProbability: number, m: Match, now: Date, probability = marketProbability): PokerSelection | null {
-  if (!confirms(c.confidence, marketProbability)) return null;
+  return confirms(c.confidence, marketProbability) ? specialLeg(c, marketProbability, m, now, probability) : null;
+}
+
+/** A special selection as a ticket leg (poker or special tickets). */
+function specialLeg(c: Candidate, marketProbability: number, m: Match, now: Date, probability = marketProbability): PokerSelection {
   return {
     matchId: m.id, teamIds: [m.home_id, m.away_id], kickoffAt: new Date(m.kickoff_at).toISOString(),
     market: c.market, pick: c.pick, odds: c.odds, probability, marketProbability,
@@ -92,6 +97,8 @@ export interface SpecialsResult {
   skipped: "before-13h" | "already-generated" | null;
   requests: number;
   errors: string[];
+  /** Special tickets built from the published selections (see generateSpecialTickets). */
+  tickets?: number;
 }
 
 /**
@@ -177,6 +184,7 @@ export async function generateSpecials(db: Db, af: ApiFootball, now: Date, budge
   };
 
   const keep: Candidate[] = [];
+  const legs: PokerSelection[] = []; // the kept ones, for the special tickets
   for (const m of matches) {
     const o = odds.get(Number(m.fixture));
     if (!o) continue;
@@ -185,23 +193,29 @@ export async function generateSpecials(db: Db, af: ApiFootball, now: Date, budge
       if (!bet) continue;
       const fouls = market === "cards" ? avgOf(of(m.home).map((h) => h.fouls)) : null;
       const foulsAway = market === "cards" ? avgOf(of(m.away).map((h) => h.fouls)) : null;
-      let best: Candidate | null = null;
+      let best: { c: Candidate; p: number } | null = null;
       for (const [line, price] of overUnderLines(bet.values)) {
         const [pOver, pUnder] = normalizedProbabilities([price.over, price.under]) ?? [];
         if (pOver === undefined) continue;
         for (const [pick, p, odd] of [["over", pOver, price.over], ["under", pUnder, price.under]] as const) {
           const c = lineConfidence(market, pick, line, p, lines(m.home, market), lines(m.away, market), fouls !== null && foulsAway !== null ? fouls + foulsAway : undefined);
           const candidate: Candidate = { matchId: m.id, market, line, pick, player: null, odds: odd, bookmaker: bet.bookmaker, confidence: c };
-          if (c.score >= SPECIAL_MIN_CONFIDENCE && (!best || c.score > best.confidence.score)) best = candidate;
+          if (c.score >= SPECIAL_MIN_CONFIDENCE && (!best || c.score > best.c.confidence.score)) best = { c: candidate, p };
           const leg = pokerLeg(candidate, p, m, now);
           if (leg) poker.push(leg);
         }
       }
-      if (best) keep.push(best);
+      if (best) {
+        keep.push(best.c);
+        legs.push(specialLeg(best.c, best.p, m, now));
+      }
     }
     try {
       const found = await scorers(db, m, o, of, avgOf, (fixture) => cachedForDay(db, `injuries:${fixture}`, now, () => call(() => af.injuries(fixture))));
-      keep.push(...found.filter((c) => c.confidence.score >= SPECIAL_MIN_CONFIDENCE));
+      for (const c of found.filter((x) => x.confidence.score >= SPECIAL_MIN_CONFIDENCE)) {
+        keep.push(c);
+        legs.push(specialLeg(c, 1 / c.odds, m, now, SCORER_FAIR_SHARE / c.odds));
+      }
       for (const c of found) {
         const leg = pokerLeg(c, 1 / c.odds, m, now, SCORER_FAIR_SHARE / c.odds);
         if (leg) poker.push(leg);
@@ -212,7 +226,25 @@ export async function generateSpecials(db: Db, af: ApiFootball, now: Date, budge
     }
   }
   out.created = await insert(db, keep, day, now);
+  out.tickets = await insertSpecialTickets(db, legs, day, now);
   return out;
+}
+
+const specialKey = (matchId: string, market: string, line: number | null, pick: string, player: string | number | null) =>
+  `${matchId}|${market}|${line ?? ""}|${pick}|${player ?? ""}`;
+
+/** Each leg points at its special_selections row, so the statistics settle it. */
+async function insertSpecialTickets(db: Db, legs: PokerSelection[], day: string, now: Date): Promise<number> {
+  const tickets = generateSpecialTickets(legs);
+  if (!tickets.length) return 0;
+  const ids = new Map(
+    (await db.query<{ id: string; match_id: string; market: string; line: number | null; pick: string; player: string | null }>(
+      "select id::text as id, match_id::text, market, line::float8 as line, pick, player_af_id::text as player from public.special_selections where match_day = $1::date",
+      [day],
+    )).rows.map((r) => [specialKey(r.match_id, r.market, r.line, r.pick, r.player), Number(r.id)]),
+  );
+  const idOf = (l: PokerSelection) => ids.get(specialKey(l.matchId, l.special!.market, l.special!.line, l.special!.pick, l.special!.player?.id ?? null)) ?? null;
+  return insertDay(db, tickets, day, now, idOf, "special");
 }
 
 type HistoryRow = { team: string; fixture: string; goals_against: number | null };

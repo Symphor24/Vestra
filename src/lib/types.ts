@@ -87,7 +87,7 @@ export interface Ticket {
   result: LegResult | null;
   /** The day the ticket's matches start; a "week" ticket spans the next 7 days. */
   matchDay: string | null;
-  kind: "day" | "week";
+  kind: "day" | "week" | "special";
   generatedAt: string;
   methodologyVersion: string;
 }

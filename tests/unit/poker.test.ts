@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { classicPokerLegs, POKER_MIN_CONFIDENCE } from "../../scripts/lib/poker";
 import { confirms } from "../../scripts/lib/specials";
-import { generatePokerDay, generateWeek, legScore, oneMatchPerTeam, POKER_MAX_LEGS, POKER_TIERS, WEEK_BIG_TIERS, WEEK_MAX_LEGS, WEEK_TIERS, type PokerSelection, type Selection } from "../../src/lib/combos/tiers";
+import { generatePokerDay, generateSpecialTickets, generateWeek, legScore, oneMatchPerTeam, POKER_MAX_LEGS, POKER_TIERS, WEEK_BIG_TIERS, WEEK_MAX_LEGS, WEEK_TIERS, type PokerSelection, type Selection } from "../../src/lib/combos/tiers";
 
 const leg = (match: string, odds: number, probability: number, extra: Partial<PokerSelection> = {}): PokerSelection => ({
   matchId: match, teamIds: [`${match}h`, `${match}a`], kickoffAt: "2026-12-08T20:00:00Z", market: "totals_2.5", pick: "over",
@@ -29,6 +29,19 @@ describe("generatePokerDay", () => {
       expect(new Set(t.legs.map((l) => l.matchId)).size).toBe(t.legs.length);
     }
     expect(tickets.flatMap((t) => t.legs).some((l) => l.market === "corners")).toBe(true);
+  });
+});
+
+describe("generateSpecialTickets", () => {
+  it("reaches the tiers with as many matches as they need, one leg per match, never featured", () => {
+    // Fourteen corners legs at 1.50: ~100 needs 11 of them, past the poker cap.
+    const pool = ids(14, "m").map((m) => leg(m, 1.5, 0.62, { market: "corners", pick: "over", confidence: 80, label: `Plus de 8,5 corners ${m}` }));
+    const tickets = generateSpecialTickets(pool);
+    // ~50 falls between 1.50⁹ and 1.50¹⁰; ~100 (1.50¹¹) needs selections already in the smaller tickets.
+    expect(tickets.map((t) => t.tier)).toEqual([2, 5, 10, 20, 100]);
+    expect(Math.max(...tickets.map((t) => t.legs.length))).toBeGreaterThan(POKER_MAX_LEGS);
+    for (const t of tickets) expect(new Set(t.legs.map((l) => l.matchId)).size).toBe(t.legs.length);
+    expect(tickets.some((t) => t.featured)).toBe(false);
   });
 });
 

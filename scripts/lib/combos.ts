@@ -89,9 +89,9 @@ async function loadSeasons(db: Db, fetchSeason: FetchFdSeason) {
  * lost the race inserts nothing (on conflict) and reports "already-generated".
  */
 export async function insertDay<S extends Selection<string>>(
-  db: Db, tickets: TierTicket<S>[], day: string, now: Date, specialId: (leg: S) => number | null = () => null, kind: "day" | "week" = "day",
+  db: Db, tickets: TierTicket<S>[], day: string, now: Date, specialId: (leg: S) => number | null = () => null, kind: "day" | "week" | "special" = "day",
 ): Promise<number> {
-  const name = kind === "week" ? "Combiné de la semaine" : null;
+  const name = kind === "week" ? "Combiné de la semaine" : kind === "special" ? "Combiné spécial" : null;
   const payload = tickets.map((t) => ({
     title: `${name ?? (isPoker(t.tier) ? "Coup de poker" : "Combiné")} ~${t.tier}`, category: String(t.tier), total_odds: t.totalOdds, probability: t.probability, featured: t.featured,
     legs: t.legs.map((l, i) => ({

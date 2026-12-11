@@ -127,6 +127,8 @@ export interface SearchOptions {
   maxLegs: number;
   /** What the search maximises, multiplied over the legs. */
   score: (s: Selection<string>) => number;
+  /** Tickets a selection may enter (default MAX_USES). */
+  maxUses?: number;
 }
 const DEFAULT_SEARCH: SearchOptions = { maxLegs: MAX_LEGS, score: legScore };
 
@@ -230,7 +232,7 @@ export function generateTiers<S extends Selection<string>>(selections: S[], tier
   const uses = new Map<string, number>();
   const tickets: TierTicket<S>[] = [];
   for (const tier of tiers) {
-    const legs = buildTier(selections.filter((s) => (uses.get(legKey(s)) ?? 0) < MAX_USES), tier, opts);
+    const legs = buildTier(selections.filter((s) => (uses.get(legKey(s)) ?? 0) < (opts.maxUses ?? MAX_USES)), tier, opts);
     if (!legs) continue;
     for (const l of legs) uses.set(legKey(l), (uses.get(legKey(l)) ?? 0) + 1);
     tickets.push({
@@ -296,6 +298,15 @@ export function oneMatchPerTeam<S extends Selection<string>>(selections: S[], sc
   }
   return selections.filter((s) => kept.has(s.matchId));
 }
+
+/**
+ * "Combinés spéciaux": the day's published special selections (corners, cards, scorers…) at every tier,
+ * as many matches as the tier needs (still one leg per match), a selection in as many tickets as it fits:
+ * a day has ~15 of them, too few to share out. Never featured: the featured tickets are the day's.
+ */
+export const generateSpecialTickets = (selections: PokerSelection[]) =>
+  generateTiers(selections, TIERS, { maxLegs: new Set(selections.map((s) => s.matchId)).size, score: legScore, maxUses: Infinity })
+    .map((t) => ({ ...t, featured: false }));
 
 /** `selections` are scored (confidence set); never featured: the featured tickets are the day's. */
 export function generateWeek(selections: Selection[], minConfidence: number): TierTicket[] {

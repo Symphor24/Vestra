@@ -103,6 +103,33 @@ describe("special markets", () => {
     expect(r.created).toBeGreaterThanOrEqual(1);
   });
 
+  it("builds special tickets from the published selections, each leg linked to its row", async () => {
+    // Same history for 504's teams (3001 like 1001, 3002 like 2001), and a shorter corners price there: 1.60 × 1.40 ≈ ~2.
+    const swap = (id: number) => (id === STRONG ? 3001 : id === WEAK ? 3002 : id + 5000);
+    const more: AfFixtureDetail[] = past.map((d) => ({
+      fixture: { ...d.fixture, id: d.fixture.id + 1000, homeId: swap(d.fixture.homeId), awayId: swap(d.fixture.awayId) },
+      stats: d.stats.map((x) => ({ ...x, teamId: swap(x.teamId) })), players: [],
+    }));
+    const shorter = [{ id: 45, values: [["Over 8.5", "1.40"], ["Under 8.5", "2.90"]].map(([value, odd]) => ({ value, odd })) }];
+    const { af } = fakeAf({
+      fixtureList: tomorrow,
+      odds: (id) => (id === 504 ? afOdds(id, [book("Bet365", [...Object.values(BETS), ...shorter])]) : odds(id)),
+      finishedFixtures: async () => [...past, ...more].map((d) => d.fixture),
+      fixtureDetails: async (ids) => [...past, ...more].filter((d) => ids.includes(d.fixture.id)),
+    });
+    await collectStats(db, af, NOW, 100);
+    const r = await generateSpecials(db, af, NOW, 100);
+    expect(r.tickets).toBeGreaterThanOrEqual(1);
+    const [ticket] = parseTickets((await db.query<{ j: unknown }>("select public.ui_tickets($1) as j", [NOW.toISOString()])).rows[0].j);
+    expect(ticket).toMatchObject({ kind: "special", tier: 2, featured: false });
+    expect((await db.query("select 1 from ticket_selections where special_selection_id is null")).rows).toHaveLength(0);
+    // Settled by the statistics, like the selections themselves.
+    await db.query("update special_selections set result = 'won'");
+    await db.query("update matches set status = 'finished', home_score = 1, away_score = 0");
+    await settleTickets(db, NOW);
+    expect((await db.query("select result from tickets")).rows).toEqual([{ result: "won" }]);
+  });
+
   it("drops a scorer listed as injured", async () => {
     const { af } = withHistory({ injuries: async () => [{ teamId: STRONG, playerId: STRIKER, player: "B. Striker", type: "Missing Fixture" }] });
     await collectStats(db, af, NOW, 100);
