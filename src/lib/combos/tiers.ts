@@ -1,4 +1,5 @@
 // Relative .ts imports: this module is shared with the Node scripts (no path aliases there).
+import { MIN_CONFIDENCE } from "./confidence.ts";
 import type { MarketKey } from "./markets.ts";
 import type { SpecialMarket, SpecialPick } from "../specials/markets.ts";
 
@@ -272,12 +273,11 @@ export const generatePokerDay = (selections: PokerSelection[]) =>
   generateTiers(selections, POKER_TIERS, { maxLegs: POKER_MAX_LEGS, score: (s) => s.probability });
 
 /**
- * "Combinés de la semaine": matches of the next WEEK_DAYS days. The solid legs (as the day's tickets) build
- * the first tiers; the big ones are out of their reach in 14 legs, so they also take legs from WEEK_BIG_MIN_CONFIDENCE.
+ * "Combinés de la semaine": matches of the next WEEK_DAYS days, solid legs only (as the day's tickets), big tiers
+ * included: ~500 and ~2 000 are simply not offered on a week whose solid legs cannot reach them.
  */
 export const WEEK_TIERS: readonly Tier[] = [10, 50, 100];
 export const WEEK_BIG_TIERS: readonly Tier[] = [500, 2000];
-export const WEEK_BIG_MIN_CONFIDENCE = 60;
 export const WEEK_DAYS = 7;
 export const WEEK_MAX_LEGS = 14;
 /**
@@ -308,7 +308,7 @@ export const SPECIAL_TICKET_MIN_ODDS = 1.2;
  * a day has ~15 of them, too few to share out. Never featured: the featured tickets are the day's.
  */
 export const generateSpecialTickets = (all: PokerSelection[]) => {
-  const selections = all.filter((s) => s.odds >= SPECIAL_TICKET_MIN_ODDS);
+  const selections = all.filter((s) => s.odds >= SPECIAL_TICKET_MIN_ODDS && (s.confidence ?? 0) >= MIN_CONFIDENCE);
   return generateTiers(selections, TIERS, { maxLegs: new Set(selections.map((s) => s.matchId)).size, score: legScore, maxUses: Infinity })
     .map((t) => ({ ...t, featured: false }));
 };
@@ -316,7 +316,7 @@ export const generateSpecialTickets = (all: PokerSelection[]) => {
 /** `selections` are scored (confidence set); never featured: the featured tickets are the day's. */
 export function generateWeek(selections: Selection[], minConfidence: number): TierTicket[] {
   const opts = { maxLegs: WEEK_MAX_LEGS, score: legScore };
-  const from = (min: number) => oneMatchPerTeam(selections.filter((s) => (s.confidence ?? 0) >= min), legScore);
-  return [...generateTiers(from(minConfidence), WEEK_TIERS, opts), ...generateTiers(from(WEEK_BIG_MIN_CONFIDENCE), WEEK_BIG_TIERS, opts)]
+  const pool = oneMatchPerTeam(selections.filter((s) => (s.confidence ?? 0) >= minConfidence), legScore);
+  return [...generateTiers(pool, WEEK_TIERS, opts), ...generateTiers(pool, WEEK_BIG_TIERS, opts)]
     .map((t) => ({ ...t, featured: false }));
 }

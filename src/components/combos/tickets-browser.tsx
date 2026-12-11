@@ -78,21 +78,21 @@ export function TicketsBrowser({ tickets: all, now, day }: { tickets: DisplayTic
       {family === "week" && (
         <p className="mt-3 rounded-card border border-line bg-surface p-4 text-sm leading-relaxed text-muted">
           <strong className="text-text">Combinés de la semaine</strong> : générés le lundi pour les 7 jours suivants, de ~10 à ~2 000, 14 matchs au plus,
-          une seule fois chaque équipe. Jusqu’à ~100, seules les sélections notées 75/100 ou plus y entrent ; ~500 et ~2 000 descendent à 60/100.
+          une seule fois chaque équipe, uniquement des sélections notées 75/100 ou plus.
           Le résultat n’est connu qu’au dernier match.
         </p>
       )}
       {family === "poker" && (
         <p className="mt-3 rounded-card border border-line bg-surface p-4 text-sm leading-relaxed text-muted">
           <strong className="text-text">Coups de poker</strong> : très grosses cotes (~1 000 à ~20 000), 10 sélections au plus, toutes à 4,00 ou moins, choisies pour
-          maximiser la chance de passer. Corners, cartons, hors-jeu, tirs cadrés et buteurs n’y entrent que si les derniers matchs des
+          maximiser la chance de passer. Toutes les sélections sont notées 75/100 ou plus ; corners, cartons, hors-jeu, tirs cadrés et buteurs n’y entrent en plus que si les derniers matchs des
           équipes (ou du joueur) leur ont donné raison plus souvent que la cote ne le dit. Environ 1 chance sur 1 000 : à jouer petit, pour le cas où.
         </p>
       )}
       {family === "special" && (
         <p className="mt-3 rounded-card border border-line bg-surface p-4 text-sm leading-relaxed text-muted">
           <strong className="text-text">Combinés spéciaux</strong> : uniquement des corners, cartons, hors-jeu, tirs cadrés et buteurs, ceux publiés sur la page
-          marchés spéciaux, sauf celles cotées sous 1,20 (quasi certaines). Tous les paliers de ~2 à ~20 000, autant de matchs qu’il en faut (un seul pari par match). Les statistiques du
+          marchés spéciaux (notés 75/100 ou plus), sauf celles cotées sous 1,20 (quasi certaines). Tous les paliers de ~2 à ~20 000, autant de matchs qu’il en faut (un seul pari par match). Les statistiques du
           match les règlent, quelques heures après la fin.
         </p>
       )}

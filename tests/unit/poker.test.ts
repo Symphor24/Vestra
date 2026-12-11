@@ -44,8 +44,8 @@ describe("generateSpecialTickets", () => {
     expect(tickets.some((t) => t.featured)).toBe(false);
   });
 
-  it("leaves out near-certain legs", () => {
-    const pool = [leg("a", 1.05, 0.93, { confidence: 100 }), leg("b", 1.45, 0.66, { confidence: 80 }), leg("c", 1.3, 0.74, { confidence: 80 })];
+  it("leaves out near-certain legs and legs under 75", () => {
+    const pool = [leg("a", 1.05, 0.93, { confidence: 100 }), leg("b", 1.45, 0.66, { confidence: 80 }), leg("c", 1.3, 0.74, { confidence: 80 }), leg("d", 1.35, 0.7, { confidence: 74 })];
     expect(generateSpecialTickets(pool).flatMap((t) => t.legs.map((l) => l.matchId))).toEqual(["b", "c"]);
   });
 });
@@ -78,14 +78,15 @@ describe("generateWeek", () => {
     expect(new Set(oneMatchPerTeam(pool, legScore).map((s) => s.matchId))).toEqual(new Set(["a", "c"]));
   });
 
-  it("builds the solid tiers from 75+ legs and the big ones from 60+, 14 legs at most, never featured", () => {
+  it("uses 75+ legs only at every tier, 14 legs at most, never featured", () => {
     // Twenty matches over the week: solid legs at 1.30 to 1.50, weaker ones (65) at 1.90.
     const pool = Array.from({ length: 20 }, (_, i) => [scored(`s${i}`, 1.3 + (i % 3) / 10, 80, undefined, 8 + (i % 7)), scored(`w${i}`, 1.9, 65, undefined, 8 + (i % 7))]).flat();
     const tickets = generateWeek(pool, 75);
-    const byTier = new Map(tickets.map((t) => [t.tier, t]));
-    expect([...byTier.keys()]).toEqual([...WEEK_TIERS, ...WEEK_BIG_TIERS]);
-    for (const tier of WEEK_TIERS) expect(byTier.get(tier)!.legs.every((l) => l.confidence! >= 75)).toBe(true);
-    expect(byTier.get(2000)!.legs.some((l) => l.confidence! < 75)).toBe(true); // 1.50¹⁴ ≈ 292: out of reach of the solid legs alone
-    expect(tickets.every((t) => t.legs.length <= WEEK_MAX_LEGS && !t.featured)).toBe(true);
+    // 1.50¹⁴ ≈ 292: ~500 and ~2 000 are out of reach of the solid legs, so not offered.
+    expect(tickets.map((t) => t.tier)).toEqual([...WEEK_TIERS]);
+    expect(tickets.every((t) => t.legs.every((l) => l.confidence! >= 75) && t.legs.length <= WEEK_MAX_LEGS && !t.featured)).toBe(true);
+    // Longer solid legs reach them.
+    const long = Array.from({ length: 20 }, (_, i) => scored(`l${i}`, 1.6 + (i % 3) / 10, 80, undefined, 8 + (i % 7)));
+    expect(generateWeek(long, 75).map((t) => t.tier)).toEqual(expect.arrayContaining([...WEEK_BIG_TIERS]));
   });
 });

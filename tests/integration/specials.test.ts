@@ -165,12 +165,12 @@ describe("poker tickets", () => {
   const matchOf = async (fixture: number) =>
     (await db.query<{ id: string; h: string; a: string }>("select id::text as id, home_team_id::text as h, away_team_id::text as a from matches where api_football_id = $1", [fixture])).rows[0];
   const leg = (m: { id: string; h: string; a: string }, extra: Partial<PokerSelection>): PokerSelection => ({
-    matchId: m.id, teamIds: [m.h, m.a], kickoffAt: `${DAY}T12:30:00Z`, market: "totals_3.5", pick: "over", odds: 4, probability: 0.95 / 4,
+    matchId: m.id, teamIds: [m.h, m.a], kickoffAt: `${DAY}T12:30:00Z`, market: "totals_3.5", pick: "over", odds: 4, probability: 0.95 / 4, confidence: 80,
     observedAt: NOW.toISOString(), dropped: false, label: "leg", matchLabel: "match", ...extra,
   });
   const corners = (line: number, odds: number): Partial<PokerSelection> => ({
-    market: "corners", pick: "over", odds, label: `Plus de ${line} corners`,
-    special: { market: "corners", line, pick: "over", player: null, bookmaker: "af:bet365", confidence: 42, reasons: ["11,0 attendus"] },
+    market: "corners", pick: "over", odds, label: `Plus de ${line} corners`, confidence: 80,
+    special: { market: "corners", line, pick: "over", player: null, bookmaker: "af:bet365", confidence: 80, reasons: ["11,0 attendus"] },
   });
 
   it("stores a special leg unpublished, shows its label, and settles it from its special selection", async () => {
@@ -211,7 +211,9 @@ describe("poker tickets", () => {
     // Confirmed by the history: over 8.5 (published too), under 11.5, the striker; over 11.5 is not (11 expected).
     expect(pool.map((l) => l.label).sort()).toEqual(["Buteur : Bruno Striker", "Moins de 11,5 corners", "Plus de 8,5 corners"]);
     const over = pool.find((l) => l.label === "Plus de 8,5 corners")!;
-    // 1.60 × 3.60⁵ ≈ 967, impossible without the corners leg.
+    // 1.60 × 3.60⁵ ≈ 967, impossible without the corners leg; which a score under 75 keeps out.
+    const fives = (await others()).slice(0, 5).map((m) => leg(m, { odds: 3.6, probability: 0.95 / 3.6 }));
+    expect((await generatePoker(db, DAY, NOW, [{ ...over, confidence: 74 }, ...fives])).created).toBe(0);
     expect((await generatePoker(db, DAY, NOW, [over, ...(await others()).slice(0, 5).map((m) => leg(m, { odds: 3.6, probability: 0.95 / 3.6 }))])).created).toBe(1);
     const rows = (await db.query<{ published: boolean; linked: number }>(
       `select sp.published, (select count(*)::int from ticket_selections s where s.special_selection_id = sp.id) as linked

@@ -1,10 +1,11 @@
+import { MIN_CONFIDENCE } from "../../src/lib/combos/confidence.ts";
 import { MARKET_PICKS, type MarketKey } from "../../src/lib/combos/markets.ts";
 import { generatePokerDay, POKER_TIERS, type PokerSelection, type Selection } from "../../src/lib/combos/tiers.ts";
 import { insertDay } from "./combos.ts";
 import type { Db } from "./db.ts";
 
-/** A classic leg enters a poker ticket from this score up (special legs need the statistics to confirm them). */
-export const POKER_MIN_CONFIDENCE = 60;
+/** Every poker leg needs this score, as every other ticket's (special legs also need the statistics to confirm them). */
+export const POKER_MIN_CONFIDENCE = MIN_CONFIDENCE;
 /**
  * No poker leg above this price: the big total comes from many plausible legs (a regular scorer at 2.50,
  * not one at 13.00 whose history barely beats an 8 % price). Long shots also win less often than their
@@ -28,7 +29,7 @@ export async function generatePoker(db: Db, day: string, now: Date, pool: PokerS
   const out: PokerResult = { created: 0, skipped: null, candidates: pool.length };
   const existing = await db.query("select 1 from public.tickets where match_day = $1::date and kind = 'day' and category = any($2::text[]) limit 1", [day, POKER_TIERS.map(String)]);
   if (existing.rows.length) return { ...out, skipped: "already-generated" };
-  const tickets = generatePokerDay(pool.filter((l) => l.odds <= POKER_MAX_LEG_ODDS));
+  const tickets = generatePokerDay(pool.filter((l) => l.odds <= POKER_MAX_LEG_ODDS && (l.confidence ?? 0) >= POKER_MIN_CONFIDENCE));
   if (!tickets.length) return out;
 
   const specials = [...new Set(tickets.flatMap((t) => t.legs).filter((l) => l.special))];
