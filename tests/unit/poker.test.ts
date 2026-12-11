@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { classicPokerLegs, POKER_MIN_CONFIDENCE } from "../../scripts/lib/poker";
 import { confirms } from "../../scripts/lib/specials";
-import { generatePokerDay, generateSpecialTickets, generateWeek, legScore, oneMatchPerTeam, POKER_MAX_LEGS, POKER_TIERS, WEEK_BIG_TIERS, WEEK_MAX_LEGS, WEEK_TIERS, type PokerSelection, type Selection } from "../../src/lib/combos/tiers";
+import { generatePokerDay, generateSpecialTickets, generateWeek, legScore, oneMatchPerTeam, POKER_TIERS, WEEK_BIG_TIERS, WEEK_MAX_LEGS, WEEK_TIERS, type PokerSelection, type Selection } from "../../src/lib/combos/tiers";
 
 const leg = (match: string, odds: number, probability: number, extra: Partial<PokerSelection> = {}): PokerSelection => ({
   matchId: match, teamIds: [`${match}h`, `${match}a`], kickoffAt: "2026-12-08T20:00:00Z", market: "totals_2.5", pick: "over",
@@ -18,17 +18,23 @@ describe("generatePokerDay", () => {
     expect(t.legs.map((l) => l.odds)).toEqual([10, 10, 10]);
   });
 
-  it("only builds the poker tiers, within the leg cap, mixing special and classic legs", () => {
+  it("only builds the poker tiers, one leg per match, mixing special and classic legs", () => {
     const pool = ids(12, "m").map((m, i) =>
       i % 2 ? leg(m, 4.5, 0.2, { market: "corners", pick: "over", label: `Plus de 10,5 corners ${m}` }) : leg(m, 3.8, 0.24));
     const tickets = generatePokerDay(pool);
     expect(tickets.length).toBeGreaterThan(0);
     for (const t of tickets) {
       expect(POKER_TIERS).toContain(t.tier);
-      expect(t.legs.length).toBeLessThanOrEqual(POKER_MAX_LEGS);
       expect(new Set(t.legs.map((l) => l.matchId)).size).toBe(t.legs.length);
     }
     expect(tickets.flatMap((t) => t.legs).some((l) => l.market === "corners")).toBe(true);
+  });
+
+  it("goes past ten legs when the legs are short", () => {
+    // Thirty matches at 1.60 to 1.80: ~1 000 takes 12 to 14 of them.
+    const pool = ids(30, "s").map((m, i) => leg(m, 1.6 + (i % 3) / 10, 0.95 / (1.6 + (i % 3) / 10)));
+    const t = generatePokerDay(pool).find((x) => x.tier === 1000)!;
+    expect(t.legs.length).toBeGreaterThan(10);
   });
 });
 
@@ -39,7 +45,7 @@ describe("generateSpecialTickets", () => {
     const tickets = generateSpecialTickets(pool);
     // ~50 falls between 1.50⁹ and 1.50¹⁰; ~100 (1.50¹¹) needs selections already in the smaller tickets.
     expect(tickets.map((t) => t.tier)).toEqual([2, 5, 10, 20, 100]);
-    expect(Math.max(...tickets.map((t) => t.legs.length))).toBeGreaterThan(POKER_MAX_LEGS);
+    expect(Math.max(...tickets.map((t) => t.legs.length))).toBeGreaterThan(10);
     for (const t of tickets) expect(new Set(t.legs.map((l) => l.matchId)).size).toBe(t.legs.length);
     expect(tickets.some((t) => t.featured)).toBe(false);
   });

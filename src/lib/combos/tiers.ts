@@ -261,16 +261,14 @@ export const generateDay = (selections: Selection[]) => generateTiers(selections
 /** "Coups de poker": the big tiers, shown under their own banner (older 1 000+ tickets included). */
 export const POKER_TIERS: readonly Tier[] = [1000, 5000, 20000];
 export const isPoker = (t: Tier) => t >= POKER_TIERS[0];
-/** Each leg the bookmaker's margin shrinks the chance, so a long shot is reached with few legs. */
-export const POKER_MAX_LEGS = 10;
-
 /**
  * The best chance of reaching each poker tier: P(ticket) = Π probability = (Π probability × odds) / total odds,
  * so for a given total the search maximises the product of probabilities, which favours few legs and
  * low-margin markets. The pool decides what counts as a confirmed leg (see scripts/lib/poker.ts).
+ * No cap on the legs (one per match): the 75+ legs are priced 1.50 to 2.00, so ~1 000 takes a dozen or more.
  */
 export const generatePokerDay = (selections: PokerSelection[]) =>
-  generateTiers(selections, POKER_TIERS, { maxLegs: POKER_MAX_LEGS, score: (s) => s.probability });
+  generateTiers(selections, POKER_TIERS, { maxLegs: new Set(selections.map((s) => s.matchId)).size, score: (s) => s.probability });
 
 /**
  * "Combinés de la semaine": matches of the next WEEK_DAYS days, solid legs only (as the day's tickets), big tiers
