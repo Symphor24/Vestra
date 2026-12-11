@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { BookmarkPlus, ChevronDown, Copy, SlidersHorizontal } from "lucide-react";
 import { ticketText } from "@/lib/combos/slip";
-import { fmtOdds, fmtPct, fmtTotal, tierLabel } from "@/lib/formatting";
+import { fmtOdds, fmtTotal, probabilityText, tierLabel } from "@/lib/formatting";
 import { ticketLegs, toast, useFavorites, useSlip } from "@/lib/store";
 import { FAMILY_NAME, familyOf, minConfidence, type TicketStatus } from "@/lib/combos/display";
 import { MIN_CONFIDENCE } from "@/lib/combos/confidence";
@@ -34,7 +34,6 @@ function StatusPill({ status, leg = false }: { status: LegResult; leg?: boolean 
   return <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${cls}`}>{leg && status === "won" ? "Validé" : label}</span>;
 }
 
-const probabilityText = (p: number) => (p < 0.001 ? "< 0,1 %" : fmtPct(p * 100));
 
 /**
  * The ticket is the product's signature object: navy in both themes, total odds set large.

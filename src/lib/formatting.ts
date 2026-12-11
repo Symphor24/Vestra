@@ -18,6 +18,18 @@ export const fmtOdds = (o: number) => o.toFixed(2);
 
 export const fmtPct = (p: number, digits = 1) => `${p.toFixed(digits).replace(".", ",")} %`;
 
+/**
+ * A ticket's probability (0–1). Under 0.1 % two significant digits and the odds against, so a ~1 000 and a
+ * ~20 000 poker ticket do not read the same: 0.000578 → "0,058 % (1 sur 1 700)".
+ */
+export function probabilityText(p: number): string {
+  if (p >= 0.001) return fmtPct(p * 100);
+  if (p <= 0) return "0 %";
+  const digits = 1 - Math.floor(Math.log10(p * 100));
+  const against = (1 / p).toLocaleString("fr-FR", { maximumSignificantDigits: 2 }).replace(/\s/g, " ");
+  return `${fmtPct(p * 100, digits)} (1 sur ${against})`;
+}
+
 export function fmtSignedPct(p: number) {
   const sign = p > 0 ? "+" : p < 0 ? "−" : "";
   return `${sign}${Math.abs(p).toFixed(1).replace(".", ",")} %`;
