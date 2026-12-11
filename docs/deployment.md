@@ -26,7 +26,7 @@ Chaque push sur `main` redéploie le site. Les pages se renouvellent seules au b
 
 | Quoi | Quand | Où regarder |
 |---|---|---|
-| Synchro résultats + cotes + marchés + analyse + combinés | 07:15, 13:15, 18:15 UTC | GitHub > *Actions > Odds pipeline* ; table `sync_runs` |
+| Synchro résultats + cotes + marchés + analyse + combinés | 07:15, 13:15, 18:15 UTC, lancé par cron-job.org | GitHub > *Actions > Odds pipeline* ; table `sync_runs` |
 | Sauvegarde chiffrée | lundi 03:30 UTC | GitHub > *Actions > Backup database* > artefacts (90 jours) |
 | Nettoyage (`prune_old_data`) | fin de chaque synchro | taille de la base dans Supabase > *Database* |
 | Site | à chaque push sur `main` | Netlify > *Deploys* |

@@ -1,10 +1,10 @@
 name: Odds pipeline
 
 on:
-  schedule:
-    # UTC. 3 runs × 5 leagues × 1 credit ≈ 465 credits in a 31-day month; the script enforces the cap.
-    - cron: "15 7,13,18 * * *"
-  workflow_dispatch: # manual run: also costs ~5 credits
+  # Started by cron-job.org at 07:15, 13:15, 18:15 UTC (GitHub's own schedule dropped runs).
+  # No `schedule:` here: a late GitHub run on top would spend the API credits twice.
+  # 3 runs × 5 leagues × 1 credit ≈ 465 credits in a 31-day month; the script enforces the cap.
+  workflow_dispatch: # extra manual run: also costs ~5 credits
 
 # Never two runs at once: they would race on the same rows and double-spend quota.
 concurrency:
