@@ -2,7 +2,7 @@
 
 Configuration : `netlify.toml` (build `npm run build`, Node 24). Netlify détecte Next.js et applique son adaptateur tout seul ; ne pas ajouter `@netlify/plugin-nextjs` à la main. Cache Components et PPR sont pris en charge (doc Netlify, vérifiée le 25/10/2026).
 
-**Site** : https://vestra-gilt.vercel.app · projet Vercel `vestra` (équipe `symphor24s-projects`), relié à `Symphor24/Vestra` (main → production), Node 24, variables `NEXT_PUBLIC_*` définies. Depuis le 11/12/2026 : Netlify ne déployait plus (crédits du compte épuisés). L'ancienne adresse https://vestra-official.netlify.app reste figée sur un ancien code et ne lit pas les combinés spéciaux.
+**Site** : https://vestrasports.vercel.app · projet Vercel `vestra` (équipe `symphor24s-projects`), relié à `Symphor24/Vestra` (main → production), Node 24, variables `NEXT_PUBLIC_*` définies. Depuis le 11/12/2026 : Netlify ne déployait plus (crédits du compte épuisés). L'ancienne adresse https://vestra-official.netlify.app reste figée sur un ancien code et ne lit pas les combinés spéciaux.
 
 ## Mise en ligne (une fois)
 

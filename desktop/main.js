@@ -2,7 +2,7 @@
 // server-side secrets, so they cannot be bundled into the app.
 import { app, BrowserWindow, Menu, shell } from "electron";
 
-const APP_URL = process.argv.includes("--dev") ? "http://localhost:3000" : "https://vestra-gilt.vercel.app";
+const APP_URL = process.argv.includes("--dev") ? "http://localhost:3000" : "https://vestrasports.vercel.app";
 const APP_ORIGIN = new URL(APP_URL).origin;
 
 const isInternal = (url) => {
