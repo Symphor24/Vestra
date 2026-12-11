@@ -93,6 +93,16 @@ describe("special markets", () => {
     expect(await generateSpecials(db, af, morning, 100)).toMatchObject({ day: "2026-10-27", skipped: "before-13h", requests: 0 });
   });
 
+  it("catches up an explicit day whatever the hour, matches about to start left out", async () => {
+    const { af } = withHistory();
+    await collectStats(db, af, NOW, 100);
+    // 13:00 on the day: 501 (12:30) has started, only 504 (19:00, no history) is left.
+    expect(await generateSpecials(db, af, new Date(`${DAY}T13:00:00Z`), 100, [], DAY)).toMatchObject({ day: DAY, created: 0, skipped: null });
+    const r = await generateSpecials(db, af, new Date(`${DAY}T11:00:00Z`), 100, [], DAY);
+    expect(r).toMatchObject({ day: DAY, skipped: null });
+    expect(r.created).toBeGreaterThanOrEqual(1);
+  });
+
   it("drops a scorer listed as injured", async () => {
     const { af } = withHistory({ injuries: async () => [{ teamId: STRONG, playerId: STRIKER, player: "B. Striker", type: "Missing Fixture" }] });
     await collectStats(db, af, NOW, 100);

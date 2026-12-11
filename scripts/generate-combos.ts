@@ -1,6 +1,6 @@
 // Usage: node scripts/generate-combos.ts — builds tomorrow's tickets and special selections once, from 13:00 UTC; later runs of the same day change nothing.
 // Before 13:00 UTC it catches up today (and on Tuesday the week) when the previous afternoon runs never came.
-// Another day (e.g. today, matches starting within 30 min left out): node scripts/generate-combos.ts --day=2026-12-04
+// Another day (e.g. today, matches starting within 30 min left out), combos and special markets: node scripts/generate-combos.ts --day=2026-12-04
 // Season statistics need FOOTBALL_DATA_API_KEY (optional): 5 calls, once a day. Without it, legs are priced by the market alone.
 // API_FOOTBALL_KEY scores every leg (standings, injuries, head-to-head; ~100 calls) and keeps the solid ones only,
 // then prices and scores the special markets (~20 calls), and builds the poker tickets (~1 000 to ~20 000) from both.
@@ -23,10 +23,9 @@ await main(
     const day = dayArg();
     const scored: Selection[] = [];
     const combos = await generateCombos(db, now, env.FOOTBALL_DATA_API_KEY ? footballDataSeason(env.FOOTBALL_DATA_API_KEY) : undefined, af, day, scored);
-    // Another day (--day) is a one-off catch-up of combos: special markets keep their daily run for tomorrow.
-    // Their own failures are reported, never a reason to lose the day's combos (already stored).
+    // Another day (--day) catches up that day's special markets too. Their own failures are reported, never a reason to lose the day's combos (already stored).
     const confirmed: PokerSelection[] = [];
-    const specials = day ? null : await generateSpecials(db, af, now, (await afRequestsLeft(db, now)) - (combos.requests ?? 0), confirmed);
+    const specials = await generateSpecials(db, af, now, (await afRequestsLeft(db, now)) - (combos.requests ?? 0), confirmed, day);
     // Needs both pools of the same run: on a catch-up (--day) or a day already generated there is nothing to build from.
     const poker = day || !scored.length ? null : await generatePoker(db, combos.day, now, [...classicPokerLegs(scored), ...confirmed]);
     const week = day ? null : await generateWeekTickets(db, af, now);

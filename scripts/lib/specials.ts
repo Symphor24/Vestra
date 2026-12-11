@@ -1,6 +1,7 @@
 import { normalizedProbabilities } from "../../src/lib/odds/calc.ts";
 import { HISTORY, lineConfidence, scorerConfidence, SPECIAL_MIN_CONFIDENCE, type Confidence, type PlayerGame, type StatLine } from "../../src/lib/specials/confidence.ts";
 import { specialLabel, type SpecialMarket, type SpecialPick } from "../../src/lib/specials/markets.ts";
+import { RULES } from "../../src/lib/combos/generate.ts";
 import type { PokerSelection } from "../../src/lib/combos/tiers.ts";
 import { settleSpecial, type SpecialTotals } from "../../src/lib/specials/settle.ts";
 import { cachedForDay } from "./af-cache.ts";
@@ -98,11 +99,12 @@ export interface SpecialsResult {
  * bookmaker prices is scored from our statistics history; only the best line per match and market,
  * and scorers, at SPECIAL_MIN_CONFIDENCE or above are kept. A market without odds or history is skipped.
  * `poker` collects every line and scorer the statistics confirm (see pokerLeg), whatever its score.
+ * `forDay` is a manual catch-up of that day, whatever the hour (once: a day with selections is left alone).
  */
-export async function generateSpecials(db: Db, af: ApiFootball, now: Date, budget: number, poker: PokerSelection[] = []): Promise<SpecialsResult> {
+export async function generateSpecials(db: Db, af: ApiFootball, now: Date, budget: number, poker: PokerSelection[] = [], forDay?: string): Promise<SpecialsResult> {
   const generated = async (d: string) => (await db.query("select 1 from public.special_selections where match_day = $1::date limit 1", [d])).rows.length > 0;
-  let day = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
-  if (now.getUTCHours() < GENERATION_HOUR_UTC) {
+  let day = forDay ?? new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
+  if (!forDay && now.getUTCHours() < GENERATION_HOUR_UTC) {
     // Like the combos: a day the afternoon crons left without selections is caught up that morning.
     const today = now.toISOString().slice(0, 10);
     if (await generated(today)) return { day, created: 0, skipped: "before-13h", requests: 0, errors: [] };
@@ -118,9 +120,10 @@ export async function generateSpecials(db: Db, af: ApiFootball, now: Date, budge
          h.name as home_name, a.name as away_name, m.kickoff_at
        from public.matches m join public.competitions c on c.id = m.competition_id
        join public.teams h on h.id = m.home_team_id join public.teams a on a.id = m.away_team_id
-       where m.status = 'scheduled' and (m.kickoff_at at time zone 'UTC')::date = $1::date
+       where m.status = 'scheduled' and (m.kickoff_at at time zone 'UTC')::date = $1::date and m.kickoff_at > $2
          and m.api_football_id is not null and m.af_season is not null and h.af_id is not null and a.af_id is not null`,
-      [day],
+      // Matches about to start (the day can be today) cannot be checked before placing, as for the combos.
+      [day, new Date(now.getTime() + RULES.minMinutesBeforeKickoff * 60_000).toISOString()],
     )
   ).rows;
   if (!matches.length) return out;
