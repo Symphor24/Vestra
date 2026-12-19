@@ -52,7 +52,7 @@ tests/unit/ tests/integration/
 | Combinés | un par palier de cote et par journée, générés la veille à 13 h UTC puis figés ; « à la une », validés épinglés, règlement automatique par jambe | des combinés stables et vérifiables après coup, sans réécrire l'historique |
 | Statut « en direct » | page Direct : scores du jour par football-data.org (offre gratuite), cache 1 min, rafraîchissement auto | un seul appel pour les 5 ligues, bien sous la limite de 10 appels/min ; « populaires » = liste fixe de grands clubs (`src/lib/live.ts`) |
 | Logos d'équipes | initiales | blasons à brancher via football-data.org (vérifier les droits) |
-| Hébergement | Netlify (offre gratuite), `netlify.toml` | Vercel Hobby interdit l'usage commercial ; l'adaptateur Netlify prend en charge Cache Components et PPR |
+| Hébergement | Vercel (https://vestrasports.vercel.app), déploiement à chaque push sur `main` | Netlify abandonné le 11/12/2026, crédits épuisés ; attention, l'offre Vercel Hobby interdit l'usage commercial |
 
 ## Reste à faire
 

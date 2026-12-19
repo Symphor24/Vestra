@@ -1,4 +1,5 @@
 import { cacheLife } from "next/cache";
+import { connection } from "next/server";
 import { displayStatus, type TicketStatus } from "@/lib/combos/display";
 import { eligibleCandidates, METHODOLOGY_VERSION } from "@/lib/combos/generate";
 import { marketProbabilities, pickLabel } from "@/lib/combos/markets";
@@ -68,7 +69,6 @@ interface Snapshot {
   now: string;
   matches: Match[];
   tickets: Ticket[];
-  competitions: Competition[];
 }
 
 /** PostgREST with the anon key: read-only, RLS applies. */
@@ -84,22 +84,25 @@ async function rest(path: string, body?: object): Promise<unknown> {
 }
 
 /** Server-cached for a few minutes: page views never hit the database or the providers directly. */
-async function snapshot(): Promise<Snapshot> {
+async function cachedSnapshot(): Promise<Snapshot> {
   "use cache";
   cacheLife("minutes");
   const now = new Date().toISOString();
   if (DATA_SOURCE === "demo") {
     const matches = buildDemoMatches(Date.parse(now));
-    return { source: "demo", now, matches, tickets: demoTickets(matches, new Date(now)), competitions: DEMO_COMPETITIONS };
+    return { source: "demo", now, matches, tickets: demoTickets(matches, new Date(now)) };
   }
-  const [matches, tickets, competitions] = await Promise.all([
+  const [matches, tickets] = await Promise.all([
     rest("rpc/ui_matches", { p_now: now }).then(parseMatches),
     rest("rpc/ui_tickets", { p_now: now }).then((j) => parseTickets(j)),
-    rest("competitions?select=id,name,country&order=id").then((rows) =>
-      (rows as { id: number; name: string; country: string }[]).map((c) => ({ ...c, id: String(c.id) })),
-    ),
   ]);
-  return { source: "live", now, matches, tickets, competitions };
+  return { source: "live", now, matches, tickets };
+}
+
+/** connection(): never prerendered, or the first visitor after a quiet period gets the data of deploy day. */
+async function snapshot(): Promise<Snapshot> {
+  await connection();
+  return cachedSnapshot();
 }
 
 export async function getMatches() {
@@ -111,7 +114,14 @@ export async function getMatch(id: string) {
   return { ...s, match: s.matches.find((m) => m.id === id) ?? null };
 }
 
-export const getCompetitions = async () => (await snapshot()).competitions;
+/** The list only changes with a migration, so it may be prerendered (the profile page stays static). */
+export async function getCompetitions(): Promise<Competition[]> {
+  "use cache";
+  cacheLife("hours");
+  if (DATA_SOURCE === "demo") return DEMO_COMPETITIONS;
+  const rows = (await rest("competitions?select=id,name,country&order=id")) as { id: number; name: string; country: string }[];
+  return rows.map((c) => ({ ...c, id: String(c.id) }));
+}
 
 export async function getDashboard() {
   const s = await snapshot();
@@ -142,7 +152,12 @@ export async function getTicketBoard(): Promise<{ source: DataSource; now: strin
 }
 
 /** Special-market selections of the last 30 days. Cached apart from the snapshot: a failure here never blanks the other pages. */
-export async function getSpecials(): Promise<{ source: DataSource; now: string; specials: SpecialSelection[] }> {
+export async function getSpecials() {
+  await connection(); // same reason as snapshot()
+  return cachedSpecials();
+}
+
+async function cachedSpecials(): Promise<{ source: DataSource; now: string; specials: SpecialSelection[] }> {
   "use cache";
   cacheLife("minutes");
   const now = new Date().toISOString();

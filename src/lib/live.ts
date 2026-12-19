@@ -1,4 +1,5 @@
 import { cacheLife } from "next/cache";
+import { connection } from "next/server";
 import { z } from "zod";
 import { toResults, type Result } from "@/lib/stats";
 
@@ -122,6 +123,11 @@ async function fdGet(path: string): Promise<unknown> {
 
 /** Today's matches (UTC day), cached one minute. Null when the key is missing or the provider fails. */
 export async function getLiveBoard(): Promise<LiveBoard | null> {
+  await connection(); // never prerendered, or the first visitor gets the scores of deploy day
+  return cachedLiveBoard();
+}
+
+async function cachedLiveBoard(): Promise<LiveBoard | null> {
   "use cache";
   cacheLife({ stale: 30, revalidate: 60, expire: 300 });
   if (!process.env.FOOTBALL_DATA_API_KEY) return null;
