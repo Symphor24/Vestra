@@ -136,25 +136,28 @@ async function fdGet(path: string): Promise<unknown> {
 /** Today's matches (UTC day), cached one minute. Null when the key is missing or the provider fails. */
 export async function getLiveBoard(): Promise<LiveBoard | null> {
   await connection(); // never prerendered, or the first visitor gets the scores of deploy day
-  return cachedLiveBoard();
+  if (!process.env.API_FOOTBALL_KEY) return null;
+  return cachedLiveBoard().catch(() => null); // already logged
 }
 
-// remote: one shared entry for every server instance, so at most ~1 440 of the plan's 7 500 daily requests.
-async function cachedLiveBoard(): Promise<LiveBoard | null> {
+// remote: one entry shared by every server instance, so about 1 440 of the plan's 7 500 daily requests.
+// Throws on failure, so an outage is never cached.
+async function cachedLiveBoard(): Promise<LiveBoard> {
   "use cache: remote";
-  cacheLife({ stale: 30, revalidate: 60, expire: 300 });
-  if (!process.env.API_FOOTBALL_KEY) return null;
+  // expire right after revalidate: Vercel suspends the function once the page is sent, so a background
+  // refresh hangs until the next visit and times out. The refresh must happen within a request.
+  cacheLife({ stale: 30, revalidate: 60, expire: 61 });
   const now = new Date().toISOString();
   try {
     const res = await fetch(`https://v3.football.api-sports.io/fixtures?date=${now.slice(0, 10)}`, {
-      headers: { "x-apisports-key": process.env.API_FOOTBALL_KEY },
+      headers: { "x-apisports-key": process.env.API_FOOTBALL_KEY! },
       signal: AbortSignal.timeout(8_000),
     });
     if (!res.ok) throw new Error(`API-Football ${res.status}`);
     return buildBoard(await res.json(), now);
   } catch (e) {
-    console.error("[live]", e);
-    return null;
+    console.error("[live]", e); // logged here: Next hides the message of errors leaving a cached function
+    throw e;
   }
 }
 
