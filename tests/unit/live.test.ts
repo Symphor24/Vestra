@@ -4,8 +4,9 @@ import { buildBoard } from "@/lib/live";
 const m = (
   id: number, league: number, status: string, date: string, homeId: number,
   goals: [number | null, number | null] = [null, null], fulltime: [number | null, number | null] = [null, null],
+  elapsed: number | null = null, extra: number | null = null,
 ) => ({
-  fixture: { id, date, status: { short: status } },
+  fixture: { id, date, status: { short: status, elapsed, extra } },
   league: { id: league },
   teams: { home: { id: homeId, name: `Home ${id}`, logo: "https://x/h.png" }, away: { id: 9000 + id, name: `Away ${id}` } },
   goals: { home: goals[0], away: goals[1] },
@@ -17,13 +18,13 @@ describe("buildBoard", () => {
     {
       errors: [],
       response: [
-        m(1, 39, "FT", "2026-10-25T12:00:00+00:00", 1, [2, 1], [2, 1]),
+        m(1, 39, "FT", "2026-10-25T12:00:00+00:00", 1, [2, 1], [2, 1], 90),
         m(2, 39, "NS", "2026-10-25T16:00:00+00:00", 40), // Liverpool: popular
-        m(3, 39, "2H", "2026-10-25T14:00:00+00:00", 2, [0, 0]),
-        m(4, 135, "HT", "2026-10-25T14:00:00+00:00", 3, [1, 0]),
+        m(3, 39, "2H", "2026-10-25T14:00:00+00:00", 2, [0, 0], [null, null], 90, 3),
+        m(4, 135, "HT", "2026-10-25T14:00:00+00:00", 3, [1, 0], [null, null], 45),
         m(5, 2, "1H", "2026-10-25T14:00:00+00:00", 5), // not one of the 5 leagues
         m(6, 61, "PST", "2026-10-25T13:00:00+00:00", 10),
-        m(7, 78, "ET", "2026-10-25T11:00:00+00:00", 11, [2, 1], [1, 1]), // play-off in extra time
+        m(7, 78, "ET", "2026-10-25T11:00:00+00:00", 11, [2, 1], [1, 1], 97), // play-off in extra time
       ],
     },
     "2026-10-25T14:31:00Z",
@@ -51,6 +52,11 @@ describe("buildBoard", () => {
     const byId = new Map(board.leagues.flatMap((l) => l.matches).map((x) => [x.id, x]));
     expect([byId.get("4")!.home.score, byId.get("4")!.away.score]).toEqual([1, 0]);
     expect([byId.get("7")!.home.score, byId.get("7")!.away.score]).toEqual([1, 1]);
+  });
+
+  it("gives the minute only while the ball is in play, with stoppage time", () => {
+    const minutes = Object.fromEntries(board.leagues.flatMap((l) => l.matches).map((x) => [x.id, x.minute]));
+    expect(minutes).toEqual({ 1: null, 2: null, 3: "90+3", 4: null, 6: null, 7: "97" });
   });
 
   it("rejects an error sent with HTTP 200 and a malformed payload", () => {

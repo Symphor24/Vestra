@@ -9,7 +9,7 @@ export function StateLabel({ match: m }: { match: LiveMatch }) {
     return (
       <span className="inline-flex items-center gap-1.5 font-semibold text-danger">
         <span className="size-2 animate-pulse rounded-full bg-danger" aria-hidden="true" />
-        {m.state === "paused" ? "Mi-temps" : "En direct"}
+        {m.state === "paused" ? "Mi-temps" : m.minute ? <span className="tabular-nums"><span className="sr-only">En direct, minute </span>{m.minute}&apos;</span> : "En direct"}
       </span>
     );
   if (m.state === "finished") return <span className="font-medium text-muted">Terminé</span>;

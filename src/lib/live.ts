@@ -51,7 +51,7 @@ const AfResponse = z.object({
   errors: z.union([z.array(z.unknown()), z.record(z.string(), z.unknown())]),
   response: z.array(
     z.object({
-      fixture: z.object({ id: z.number(), date: z.string(), status: z.object({ short: z.string().nullable() }) }),
+      fixture: z.object({ id: z.number(), date: z.string(), status: z.object({ short: z.string().nullable(), elapsed: z.number().nullish(), extra: z.number().nullish() }) }),
       league: z.object({ id: z.number() }),
       teams: z.object({ home: afTeam, away: afTeam }),
       goals,
@@ -74,6 +74,8 @@ export interface LiveMatch {
   state: LiveState;
   /** Detailed status, shown when `state` is "off" (reporté, suspendu…). */
   status: string;
+  /** "43", or "90+3" in stoppage time; null unless the ball is in play. */
+  minute: string | null;
   home: LiveTeam;
   away: LiveTeam;
   popular: boolean;
@@ -98,6 +100,7 @@ export function buildBoard(json: unknown, fetchedAt: string): LiveBoard {
   const matches: LiveMatch[] = response
     .filter((f) => f.league.id in AF_LEAGUES)
     .map(({ fixture, league, teams, goals: running, score }) => {
+      const { elapsed, extra } = fixture.status;
       const short = fixture.status.short ?? "";
       const [state, status] = STATE[short] ?? ["off", short];
       // Bets settle on 90 minutes: extra time of a play-off must not count.
@@ -108,6 +111,7 @@ export function buildBoard(json: unknown, fetchedAt: string): LiveBoard {
         kickoffAt: new Date(fixture.date).toISOString(),
         state,
         status,
+        minute: state === "live" && elapsed ? `${elapsed}${extra ? `+${extra}` : ""}` : null,
         home: side("home"),
         away: side("away"),
         popular: POPULAR_TEAM_IDS.has(teams.home.id) || POPULAR_TEAM_IDS.has(teams.away.id),

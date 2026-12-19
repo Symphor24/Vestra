@@ -27,7 +27,7 @@ export default function AboutPage() {
           <p><strong>Cette version est une démonstration : tous les matchs et toutes les cotes sont fictifs.</strong></p>
         )}
         <p>Les cotes 1N2 proviennent de The Odds API (bookmakers européens), interrogée environ trois fois par jour. Les autres marchés (Double chance, Plus/Moins 1,5, 2,5 et 3,5 buts, Les deux équipes marquent) proviennent d&apos;API-Football, pour les matchs de demain, avec deux observations par jour. Les cotes ne sont donc <strong>pas en temps réel</strong>.</p>
-        <p>Le calendrier et les résultats proviennent de football-data.org, les scores de la page Direct d&apos;API-Football. En direct, ils sont actualisés environ chaque minute, avec un léger différé possible ; la minute de jeu n&apos;est pas affichée.</p>
+        <p>Le calendrier et les résultats proviennent de football-data.org, les scores de la page Direct d&apos;API-Football. En direct, ils sont actualisés environ chaque minute, avec un léger différé possible : la minute de jeu affichée peut avoir une à deux minutes de retard.</p>
         <p>L&apos;offre gratuite de The Odds API ne fournit pas l&apos;historique des cotes. Vestra enregistre donc ses propres observations depuis son lancement : la première valeur affichée est <strong>la première observation Vestra, pas la cote d&apos;ouverture</strong> du marché.</p>
       </Section>
 

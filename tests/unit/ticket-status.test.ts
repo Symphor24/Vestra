@@ -11,7 +11,7 @@ const ticket = (legs: Ticket["legs"], result: Ticket["result"] = null): Ticket =
   id: "t", tier: 5, legs, totalOdds: 4, probability: 0.2, featured: false, result, matchDay: null, kind: "day", generatedAt: "", methodologyVersion: "2",
 });
 const live = (id: string, state: LiveMatch["state"], h: number, a: number, status = ""): LiveMatch => ({
-  id, league: "PL", kickoffAt: "", state, status, home: { name: "H", crest: null, score: h }, away: { name: "A", crest: null, score: a }, popular: false,
+  id, league: "PL", kickoffAt: "", state, status, minute: null, home: { name: "H", crest: null, score: h }, away: { name: "A", crest: null, score: a }, popular: false,
 });
 const board = (...m: LiveMatch[]) => new Map(m.map((x) => [x.id, x]));
 
