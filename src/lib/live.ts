@@ -3,8 +3,8 @@ import { connection } from "next/server";
 import { z } from "zod";
 import { toResults, type Result } from "@/lib/stats";
 
-// Live scores straight from football-data.org (server-side key, never sent to the browser).
-// One call covers the 5 leagues; the cache keeps us far below the free plan's 10 calls/minute.
+// Server-side only, the keys never reach the browser. Live scores: API-Football (football-data's free plan
+// updates them hours late). Season results and head-to-head: football-data.org.
 
 /** Same names as supabase/seed.sql, so a league reads the same on every screen. */
 export const LEAGUES: Record<string, string> = {
@@ -15,61 +15,65 @@ export const LEAGUES: Record<string, string> = {
   FL1: "Ligue 1",
 };
 
-// shortcut: hand-picked most-followed clubs (football-data ids), revisit if users ask for another notion of "popular".
+/** API-Football league id → our league code. */
+const AF_LEAGUES: Record<number, string> = { 39: "PL", 140: "PD", 135: "SA", 78: "BL1", 61: "FL1" };
+
+// shortcut: hand-picked most-followed clubs (API-Football ids), revisit if users ask for another notion of "popular".
 const POPULAR_TEAM_IDS = new Set([
-  57, 61, 64, 65, 66, 73, // Arsenal, Chelsea, Liverpool, Man City, Man United, Tottenham
-  78, 81, 86, // Atlético, Barça, Real Madrid
-  98, 108, 109, 113, // Milan, Inter, Juventus, Napoli
-  4, 5, // Dortmund, Bayern
-  516, 524, // Marseille, PSG
+  42, 49, 40, 50, 33, 47, // Arsenal, Chelsea, Liverpool, Man City, Man United, Tottenham
+  530, 529, 541, // Atlético, Barça, Real Madrid
+  489, 505, 496, 492, // Milan, Inter, Juventus, Napoli
+  165, 157, // Dortmund, Bayern
+  81, 85, // Marseille, PSG
 ]);
 
 export type LiveState = "live" | "paused" | "scheduled" | "finished" | "off";
 
-const STATE: Record<string, LiveState> = {
-  IN_PLAY: "live",
-  PAUSED: "paused",
-  TIMED: "scheduled",
-  SCHEDULED: "scheduled",
-  FINISHED: "finished",
-  AWARDED: "finished",
-  POSTPONED: "off",
-  SUSPENDED: "off",
-  CANCELLED: "off",
+const PLAYING: [LiveState, string] = ["live", "IN_PLAY"];
+const PAUSED: [LiveState, string] = ["paused", "PAUSED"];
+const SCHEDULED: [LiveState, string] = ["scheduled", "SCHEDULED"];
+const FINISHED: [LiveState, string] = ["finished", "FINISHED"];
+/** API-Football status → state, and the status name the labels and the ticket settlement read. */
+const STATE: Record<string, [LiveState, string]> = {
+  "1H": PLAYING, "2H": PLAYING, ET: PLAYING, P: PLAYING, LIVE: PLAYING,
+  HT: PAUSED, BT: PAUSED,
+  NS: SCHEDULED, TBD: SCHEDULED,
+  FT: FINISHED, AET: FINISHED, PEN: FINISHED, AWD: FINISHED, WO: FINISHED,
+  PST: ["off", "POSTPONED"],
+  SUSP: ["off", "SUSPENDED"], INT: ["off", "SUSPENDED"],
+  // Abandoned counts as cancelled, as in scripts/lib/results.ts.
+  CANC: ["off", "CANCELLED"], ABD: ["off", "CANCELLED"],
 };
 
-const fdTeam = z.object({ id: z.number(), name: z.string().nullable(), shortName: z.string().nullable(), crest: z.string().nullable().optional() });
-const FdResponse = z.object({
-  matches: z.array(
+const afTeam = z.object({ id: z.number(), name: z.string(), logo: z.string().nullish() });
+const goals = z.object({ home: z.number().nullable(), away: z.number().nullable() });
+const AfResponse = z.object({
+  errors: z.union([z.array(z.unknown()), z.record(z.string(), z.unknown())]),
+  response: z.array(
     z.object({
-      id: z.number(),
-      utcDate: z.string(),
-      status: z.string(),
-      lastUpdated: z.string(),
-      competition: z.object({ code: z.string() }),
-      homeTeam: fdTeam,
-      awayTeam: fdTeam,
-      score: z.object({ fullTime: z.object({ home: z.number().nullable(), away: z.number().nullable() }) }),
+      fixture: z.object({ id: z.number(), date: z.string(), status: z.object({ short: z.string().nullable() }) }),
+      league: z.object({ id: z.number() }),
+      teams: z.object({ home: afTeam, away: afTeam }),
+      goals,
+      score: z.object({ fulltime: goals }),
     }),
   ),
 });
 
 export interface LiveTeam {
-  /** football-data.org team id. */
-  id: number;
   name: string;
   crest: string | null;
   score: number | null;
 }
 
 export interface LiveMatch {
+  /** API-Football fixture id. */
   id: string;
   league: string;
   kickoffAt: string;
   state: LiveState;
-  /** Raw provider status, shown when `state` is "off" (reporté, suspendu…). */
+  /** Detailed status, shown when `state` is "off" (reporté, suspendu…). */
   status: string;
-  updatedAt: string;
   home: LiveTeam;
   away: LiveTeam;
   popular: boolean;
@@ -88,19 +92,27 @@ const byInterest = (a: LiveMatch, b: LiveMatch) => RANK[a.state] - RANK[b.state]
 
 /** Pure: validates the provider payload and arranges it for the screen. */
 export function buildBoard(json: unknown, fetchedAt: string): LiveBoard {
-  const matches: LiveMatch[] = FdResponse.parse(json)
-    .matches.filter((m) => m.competition.code in LEAGUES)
-    .map((m) => ({
-      id: String(m.id),
-      league: m.competition.code,
-      kickoffAt: m.utcDate,
-      state: STATE[m.status] ?? "off",
-      status: m.status,
-      updatedAt: m.lastUpdated,
-      home: { id: m.homeTeam.id, name: m.homeTeam.shortName ?? m.homeTeam.name ?? "?", crest: m.homeTeam.crest ?? null, score: m.score.fullTime.home },
-      away: { id: m.awayTeam.id, name: m.awayTeam.shortName ?? m.awayTeam.name ?? "?", crest: m.awayTeam.crest ?? null, score: m.score.fullTime.away },
-      popular: POPULAR_TEAM_IDS.has(m.homeTeam.id) || POPULAR_TEAM_IDS.has(m.awayTeam.id),
-    }))
+  const { errors, response } = AfResponse.parse(json);
+  // API-Football reports quota and key problems with HTTP 200.
+  if (Object.keys(errors).length) throw new Error(`API-Football : ${JSON.stringify(errors)}`);
+  const matches: LiveMatch[] = response
+    .filter((f) => f.league.id in AF_LEAGUES)
+    .map(({ fixture, league, teams, goals: running, score }) => {
+      const short = fixture.status.short ?? "";
+      const [state, status] = STATE[short] ?? ["off", short];
+      // Bets settle on 90 minutes: extra time of a play-off must not count.
+      const side = (s: "home" | "away") => ({ name: teams[s].name, crest: teams[s].logo ?? null, score: score.fulltime[s] ?? running[s] });
+      return {
+        id: String(fixture.id),
+        league: AF_LEAGUES[league.id],
+        kickoffAt: new Date(fixture.date).toISOString(),
+        state,
+        status,
+        home: side("home"),
+        away: side("away"),
+        popular: POPULAR_TEAM_IDS.has(teams.home.id) || POPULAR_TEAM_IDS.has(teams.away.id),
+      };
+    })
     .sort(byInterest);
   return {
     fetchedAt,
@@ -127,12 +139,19 @@ export async function getLiveBoard(): Promise<LiveBoard | null> {
   return cachedLiveBoard();
 }
 
+// remote: one shared entry for every server instance, so at most ~1 440 of the plan's 7 500 daily requests.
 async function cachedLiveBoard(): Promise<LiveBoard | null> {
-  "use cache";
+  "use cache: remote";
   cacheLife({ stale: 30, revalidate: 60, expire: 300 });
-  if (!process.env.FOOTBALL_DATA_API_KEY) return null;
+  if (!process.env.API_FOOTBALL_KEY) return null;
+  const now = new Date().toISOString();
   try {
-    return buildBoard(await fdGet(`matches?competitions=${Object.keys(LEAGUES).join(",")}`), new Date().toISOString());
+    const res = await fetch(`https://v3.football.api-sports.io/fixtures?date=${now.slice(0, 10)}`, {
+      headers: { "x-apisports-key": process.env.API_FOOTBALL_KEY },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) throw new Error(`API-Football ${res.status}`);
+    return buildBoard(await res.json(), now);
   } catch (e) {
     console.error("[live]", e);
     return null;
@@ -142,11 +161,12 @@ async function cachedLiveBoard(): Promise<LiveBoard | null> {
 /** football-data code of a league, from the name shared with seed.sql. */
 export const leagueCode = (name: string) => Object.keys(LEAGUES).find((c) => LEAGUES[c] === name) ?? null;
 
+const fdTeam = z.object({ id: z.number().nullable(), name: z.string().nullable(), shortName: z.string().nullable() });
 const fdResult = z.object({
   utcDate: z.string(),
   status: z.string(),
-  homeTeam: fdTeam.extend({ id: z.number().nullable() }),
-  awayTeam: fdTeam.extend({ id: z.number().nullable() }),
+  homeTeam: fdTeam,
+  awayTeam: fdTeam,
   score: z.object({ fullTime: z.object({ home: z.number().nullable(), away: z.number().nullable() }) }),
 });
 const FdResults = z.object({ matches: z.array(fdResult) });

@@ -7,7 +7,7 @@ import { generateDay, type Selection } from "@/lib/combos/tiers";
 import { getLiveBoard } from "@/lib/live";
 import { buildDemoMatches, buildDemoSpecials, DEMO_COMPETITIONS } from "@/lib/demo/data";
 import { selectionSignal } from "@/lib/odds/calc";
-import { parseMatches, parseSpecials, parseTickets } from "@/lib/supabase/parse";
+import { parseLiveLinks, parseMatches, parseSpecials, parseTickets } from "@/lib/supabase/parse";
 import type { SpecialSelection } from "@/lib/specials/markets";
 import { matchLabel } from "@/lib/formatting";
 import { OUTCOMES, type Competition, type DataSource, type Match, type Ticket } from "@/lib/types";
@@ -142,13 +142,35 @@ export async function getDashboard() {
   };
 }
 
+/** Our match and its football-data ids (season statistics, head-to-head) behind an API-Football fixture. */
+export interface LiveLink { matchId: string; fdMatchId: string | null; homeFdId: string | null; awayFdId: string | null }
+
+async function cachedLiveLinks(): Promise<Record<string, LiveLink>> {
+  "use cache";
+  cacheLife("minutes");
+  if (DATA_SOURCE === "demo") return {};
+  const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+  return parseLiveLinks(
+    await rest(
+      "matches?select=id,api_football_id,football_data_id,home:teams!matches_home_team_id_fkey(external_id),away:teams!matches_away_team_id_fkey(external_id)" +
+        `&api_football_id=not.is.null&kickoff_at=gte.${at(-1)}&kickoff_at=lt.${at(1)}`,
+    ),
+  );
+}
+
+/** By API-Football fixture id; empty when unavailable, so a failure only hides live extras. */
+export async function getLiveLinks(): Promise<Record<string, LiveLink>> {
+  await connection(); // same reason as snapshot()
+  return cachedLiveLinks().catch((e) => (console.error("[live links]", e), {}));
+}
+
 export interface DisplayTicket extends Ticket, TicketStatus {}
 
 /** Not cached with the snapshot: tickets (minutes) are combined with live scores (1 minute) on every call. */
 export async function getTicketBoard(): Promise<{ source: DataSource; now: string; tickets: DisplayTicket[] }> {
-  const [s, board] = await Promise.all([snapshot(), getLiveBoard()]);
-  const liveById = new Map((board?.leagues ?? []).flatMap((l) => l.matches).map((m) => [m.id, m]));
-  return { source: s.source, now: s.now, tickets: s.tickets.map((t) => ({ ...t, ...displayStatus(t, liveById) })) };
+  const [s, board, links] = await Promise.all([snapshot(), getLiveBoard(), getLiveLinks()]);
+  const liveByMatch = new Map((board?.leagues ?? []).flatMap((l) => l.matches).flatMap((m) => (links[m.id] ? [[links[m.id].matchId, m] as const] : [])));
+  return { source: s.source, now: s.now, tickets: s.tickets.map((t) => ({ ...t, ...displayStatus(t, liveByMatch) })) };
 }
 
 /** Special-market selections of the last 30 days. Cached apart from the snapshot: a failure here never blanks the other pages. */

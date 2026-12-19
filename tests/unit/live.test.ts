@@ -1,34 +1,36 @@
 import { describe, expect, it } from "vitest";
 import { buildBoard } from "@/lib/live";
 
-const m = (id: number, code: string, status: string, utcDate: string, homeId: number, score: [number | null, number | null] = [null, null]) => ({
-  id,
-  utcDate,
-  status,
-  lastUpdated: "2026-10-25T14:30:00Z",
-  competition: { code },
-  homeTeam: { id: homeId, name: `Home ${id}`, shortName: `H${id}` },
-  awayTeam: { id: 9000 + id, name: `Away ${id}`, shortName: null },
-  score: { fullTime: { home: score[0], away: score[1] } },
+const m = (
+  id: number, league: number, status: string, date: string, homeId: number,
+  goals: [number | null, number | null] = [null, null], fulltime: [number | null, number | null] = [null, null],
+) => ({
+  fixture: { id, date, status: { short: status } },
+  league: { id: league },
+  teams: { home: { id: homeId, name: `Home ${id}`, logo: "https://x/h.png" }, away: { id: 9000 + id, name: `Away ${id}` } },
+  goals: { home: goals[0], away: goals[1] },
+  score: { fulltime: { home: fulltime[0], away: fulltime[1] } },
 });
 
 describe("buildBoard", () => {
   const board = buildBoard(
     {
-      matches: [
-        m(1, "PL", "FINISHED", "2026-10-25T12:00:00Z", 1, [2, 1]),
-        m(2, "PL", "TIMED", "2026-10-25T16:00:00Z", 64), // Liverpool: popular
-        m(3, "PL", "IN_PLAY", "2026-10-25T14:00:00Z", 2, [0, 0]),
-        m(4, "SA", "PAUSED", "2026-10-25T14:00:00Z", 3, [1, 0]),
-        m(5, "CL", "IN_PLAY", "2026-10-25T14:00:00Z", 5), // not one of the 5 leagues
-        m(6, "FL1", "POSTPONED", "2026-10-25T13:00:00Z", 10),
+      errors: [],
+      response: [
+        m(1, 39, "FT", "2026-10-25T12:00:00+00:00", 1, [2, 1], [2, 1]),
+        m(2, 39, "NS", "2026-10-25T16:00:00+00:00", 40), // Liverpool: popular
+        m(3, 39, "2H", "2026-10-25T14:00:00+00:00", 2, [0, 0]),
+        m(4, 135, "HT", "2026-10-25T14:00:00+00:00", 3, [1, 0]),
+        m(5, 2, "1H", "2026-10-25T14:00:00+00:00", 5), // not one of the 5 leagues
+        m(6, 61, "PST", "2026-10-25T13:00:00+00:00", 10),
+        m(7, 78, "ET", "2026-10-25T11:00:00+00:00", 11, [2, 1], [1, 1]), // play-off in extra time
       ],
     },
     "2026-10-25T14:31:00Z",
   );
 
   it("ignores other competitions and counts live + half-time", () => {
-    expect(board.liveCount).toBe(2);
+    expect(board.liveCount).toBe(3);
     expect(board.leagues.flatMap((l) => l.matches).map((x) => x.id)).not.toContain("5");
   });
 
@@ -37,16 +39,22 @@ describe("buildBoard", () => {
   });
 
   it("keeps league order, drops empty leagues, maps postponed to off", () => {
-    expect(board.leagues.map((l) => l.code)).toEqual(["PL", "SA", "FL1"]);
-    expect(board.leagues.at(-1)!.matches[0].state).toBe("off");
+    expect(board.leagues.map((l) => l.code)).toEqual(["PL", "SA", "BL1", "FL1"]);
+    expect(board.leagues.at(-1)!.matches[0]).toMatchObject({ state: "off", status: "POSTPONED" });
   });
 
-  it("flags popular clubs and falls back to the full name", () => {
+  it("flags popular clubs", () => {
     expect(board.popular.map((x) => x.id)).toEqual(["2"]);
-    expect(board.popular[0].away.name).toBe("Away 2");
   });
 
-  it("rejects a malformed payload", () => {
-    expect(() => buildBoard({ matches: [{ id: 1 }] }, "")).toThrow();
+  it("reads the running score, then the 90-minute one once it exists, as bets settle", () => {
+    const byId = new Map(board.leagues.flatMap((l) => l.matches).map((x) => [x.id, x]));
+    expect([byId.get("4")!.home.score, byId.get("4")!.away.score]).toEqual([1, 0]);
+    expect([byId.get("7")!.home.score, byId.get("7")!.away.score]).toEqual([1, 1]);
+  });
+
+  it("rejects an error sent with HTTP 200 and a malformed payload", () => {
+    expect(() => buildBoard({ errors: { requests: "limit reached" }, response: [] }, "")).toThrow("limit reached");
+    expect(() => buildBoard({ errors: [], response: [{ fixture: { id: 1 } }] }, "")).toThrow();
   });
 });

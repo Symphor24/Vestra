@@ -132,3 +132,15 @@ const SpecialRow = z.object({
 export function parseSpecials(json: unknown): SpecialSelection[] {
   return z.array(SpecialRow).parse(json).map(({ matchStatus, ...s }) => ({ ...s, matchState: matchStatus }));
 }
+
+const fdId = z.object({ external_id: z.string().nullable() });
+const LinkRow = z.object({ id: z.number(), api_football_id: z.number(), football_data_id: z.string().nullable(), home: fdId, away: fdId });
+
+export function parseLiveLinks(json: unknown) {
+  return Object.fromEntries(
+    z.array(LinkRow).parse(json).map((r) => [
+      String(r.api_football_id),
+      { matchId: String(r.id), fdMatchId: r.football_data_id, homeFdId: r.home.external_id, awayFdId: r.away.external_id },
+    ]),
+  );
+}

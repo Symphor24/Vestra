@@ -27,9 +27,9 @@ export function ticketDay(tickets: Ticket[], now: string): string {
   return tickets.some((t) => t.matchDay === today) ? today : tickets.reduce((d, t) => ((t.matchDay ?? "") > d ? t.matchDay! : d), "");
 }
 
-/** Database result first (it is final); otherwise the status the live scores imply right now. */
-export function displayStatus(ticket: Ticket, liveById: Map<string, LiveMatch>): TicketStatus {
-  const live = ticket.legs.map((l) => (l.footballDataId ? liveById.get(l.footballDataId) ?? null : null));
+/** Database result first (it is final); otherwise the status the live scores (keyed by our match id) imply right now. */
+export function displayStatus(ticket: Ticket, liveByMatch: Map<string, LiveMatch>): TicketStatus {
+  const live = ticket.legs.map((l) => liveByMatch.get(l.matchId) ?? null);
   const legStatus = ticket.legs.map((l, i) => {
     if (l.result) return l.result;
     const m = live[i];

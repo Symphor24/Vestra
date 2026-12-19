@@ -17,12 +17,13 @@ function fmt(iso: string, mode: string, tz: string, now: number): string {
       "fr-FR",
       Object.assign({ weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZoneName: "short" }, o),
     );
-  const m = Math.round((now - d.getTime()) / 60000);
-  if (Math.abs(m) < 1) return "à l’instant";
+  // Only past dates use this mode; `now` is floored to the minute, so fresh data would read "in 1 minute".
+  const m = Math.max(0, Math.round((now - d.getTime()) / 60000));
+  if (m < 1) return "à l’instant";
   const rtf = new Intl.RelativeTimeFormat("fr", { numeric: "auto" });
-  if (Math.abs(m) < 60) return rtf.format(-m, "minute");
+  if (m < 60) return rtf.format(-m, "minute");
   const h = Math.round(m / 60);
-  if (Math.abs(h) < 48) return rtf.format(-h, "hour");
+  if (h < 48) return rtf.format(-h, "hour");
   return rtf.format(-Math.round(h / 24), "day");
 }
 

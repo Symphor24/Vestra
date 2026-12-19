@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ChevronLeft } from "lucide-react";
+import { getLiveLinks } from "@/lib/data";
 import { getLiveBoard, LEAGUES } from "@/lib/live";
 import { TeamBadge } from "@/components/ui/bits";
 import { Field } from "@/components/ui/pitch";
@@ -23,9 +24,10 @@ export default function LiveMatchPage({ params }: PageProps<"/live/[id]">) {
 
 async function Detail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const board = await getLiveBoard();
+  const [board, links] = await Promise.all([getLiveBoard(), getLiveLinks()]);
   const m = board?.popular.find((x) => x.id === id) ?? board?.leagues.flatMap((l) => l.matches).find((x) => x.id === id);
   if (!m) notFound();
+  const link = links[m.id];
   const started = m.state !== "scheduled" && m.state !== "off";
 
   return (
@@ -62,9 +64,18 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
       </Field>
 
       <div className="relative -mt-6 space-y-4 rounded-t-card bg-bg px-4 pt-5 sm:px-0">
-        <Suspense fallback={<ListSkeleton rows={3} night />}>
-          <MatchStats code={m.league} home={{ fdId: m.home.id, name: m.home.name }} away={{ fdId: m.away.id, name: m.away.name }} fdMatchId={m.id} />
-        </Suspense>
+        {link?.homeFdId && link.awayFdId ? (
+          <Suspense fallback={<ListSkeleton rows={3} night />}>
+            <MatchStats
+              code={m.league}
+              home={{ fdId: Number(link.homeFdId), name: m.home.name }}
+              away={{ fdId: Number(link.awayFdId), name: m.away.name }}
+              fdMatchId={link.fdMatchId}
+            />
+          </Suspense>
+        ) : (
+          <p className="py-4 text-center text-sm text-muted">Statistiques indisponibles pour ce match.</p>
+        )}
       </div>
     </article>
   );

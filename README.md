@@ -50,7 +50,7 @@ tests/unit/ tests/integration/
 | Filtre « type de marché » | aucun sur Matchs (reste en 1N2) ; les combinés mélangent plusieurs marchés | les marchés supplémentaires ne concernent que les combinés |
 | Marchés | API-Football (Pro) : Double chance, Plus/Moins 1,5 / 2,5 / 3,5 buts, Les deux équipes marquent, et marchés spéciaux ; 16 compétitions, matchs de demain, budget partagé 6 000 requêtes/jour | ces marchés ne sont pas dans le forfait The Odds API ; un seul bookmaker (`af:`) par match pour garder les mouvements comparables |
 | Combinés | un par palier de cote et par journée, générés la veille à 13 h UTC puis figés ; « à la une », validés épinglés, règlement automatique par jambe | des combinés stables et vérifiables après coup, sans réécrire l'historique |
-| Statut « en direct » | page Direct : scores du jour par football-data.org (offre gratuite), cache 1 min, rafraîchissement auto | un seul appel pour les 5 ligues, bien sous la limite de 10 appels/min ; « populaires » = liste fixe de grands clubs (`src/lib/live.ts`) |
+| Statut « en direct » | page Direct : scores du jour par API-Football (clé `API_FOOTBALL_KEY` sur Vercel), cache partagé 1 min, rafraîchissement auto | un seul appel pour les 5 ligues, au plus ~1 440 requêtes/jour ; les scores gratuits de football-data.org arrivaient avec des heures de retard ; « populaires » = liste fixe de grands clubs (`src/lib/live.ts`) |
 | Logos d'équipes | initiales | blasons à brancher via football-data.org (vérifier les droits) |
 | Hébergement | Vercel (https://vestrasports.vercel.app), déploiement à chaque push sur `main` | Netlify abandonné le 11/12/2026, crédits épuisés ; attention, l'offre Vercel Hobby interdit l'usage commercial |
 

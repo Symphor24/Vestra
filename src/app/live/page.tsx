@@ -16,7 +16,7 @@ export default function LivePage() {
   return (
     <>
       <h1 className="text-[28px] font-semibold tracking-[-0.03em]">Direct</h1>
-      <p className="mt-1 mb-5 text-sm text-muted">Scores du jour, actualisés environ chaque minute (football-data.org, léger différé possible).</p>
+      <p className="mt-1 mb-5 text-sm text-muted">Scores du jour, actualisés environ chaque minute (API-Football, léger différé possible).</p>
       <AutoRefresh seconds={60} />
       <Suspense fallback={<ListSkeleton />}>
         <Content />
